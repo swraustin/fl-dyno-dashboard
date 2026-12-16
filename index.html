@@ -250,12 +250,26 @@ const CLOUD = {
   reportsFile: /dyno report.*\.xlsx$/i,                // SWR Well Tech FL & Dyno Report.xlsx
   requestsFile: /fluid level request.*\.xlsx$/i,       // SWR Fluid Level Request.xlsx
   scopes: ['Files.Read.All', 'Sites.Read.All'],
-  masterFile: /master_wells.*\.xlsx$/i,               // SWR_Master_Wells.xlsx (copy on the site)
+  masterFile: /master_wells.*\.xlsx$/i,
+  reportsBackup: /^reports backup.*\.xlsx$/i,
+  requestsBackup: /^requests backup.*\.xlsx$/i,               // SWR_Master_Wells.xlsx (copy on the site)
   listName: 'FL Dyno Submissions'                      // filled instantly by the Power Automate flows
 };
 /* Forms question IDs -> question titles, used to read the Power Automate list.
    (The flows store each response exactly as Microsoft Forms returns it.) */
-const QMAP = { report:{}, request:{} };
+const QMAP = {
+  report: { r7f86db47cb9c43f8b864950b44612afd:'Test date', rb59d1ec7abb94868af926ba82efd4101:'Well tech name', racea301b94284a71b116b2fb7e0a9596:'Lease',
+    rb87a0edd83e144b4be28260d12e2c78f:'Well #', r75b40c2181e143829271598d01fff087:'Test type', r1b0b7a44939048fd8b0481fcd3930b38:'Fluid level from surface (ft)',
+    re1b04867ead84688bb14558de3de19f9:'Pump intake / SN depth (ft)', r566793b61fe3406db24136134786dad3:'Casing pressure (psi)', re15442f98153442eba30e83312a62db9:'Pump intake pressure (psi)',
+    r3c473dcb1ae446128c02d417dc1027c3:'Strokes per minute (SPM)', ra94b79bf79ff47a394641fe2fb107cce:'Stroke length (in)', rf7967224f8344dcfa8b41c3d1d934293:'Peak polished rod load - PPRL (lbs)',
+    rab40e0c55a704f8cb873768a3e1bc66b:'Min polished rod load - MPRL (lbs)', r866fe3aba29b47ccb06502325dee42cc:'Pump fillage (%)', r903f5351b2b0460ebf53ae4e8db6c26a:'Rod loading (%)',
+    r97721fa0d0154e729a8c4373a1cbb918:'Pump card diagnosis', r6c572c4d81af4b65aac5f77e1790566b:'Oil at test (BOPD)', r6a4e788947604ef6b1a57ca8f501e965:'Water at test (BWPD)',
+    r84039d551115455cbddce3eb3b8fdd8f:'Gas at test (MCFD)', r213138e2d1ed48c08684af64e66cb440:'Recommendation', r99608e4faef94b4aa710caa8d6303881:'Notes / well condition',
+    r88887a24f7a14ca7b5f3547261f3b9ad:'Attach files (TWM files, dyno card screenshots, photos)' },
+  request: { r9b6d245bbf4d41a68445282c3b81f09d:'Lease', r0c04958ea54341a9ac811f0453e2ed41:'Well #', rc0bd6052173f46d4a442acc80535aaa6:'Requested by',
+    rd2e71655ad404a7e8cb0ee4836457194:'What do you need?', r199b3535f1934e4db8bff52a490faae0:'Priority', r6fff4676743f4194a3b19a4c5aaf1f86:'Reason',
+    r4a7c4b9193304e0ebe7096b6f4b1ae4e:'Need it by', rc4e5a65141194c76aec0e035d937a2db:'Notes' }
+};
 /* Lease names people type that mean a master-list lease */
 const LEASE_ALIASES = { 'CDU':'CENTRAL DRINKARD UNIT', 'CDU TRACT 19':'CENTRAL DRINKARD UNIT', 'TRACT 19 BATTERY':'CENTRAL DRINKARD UNIT', 'CENTRAL DRINKARD':'CENTRAL DRINKARD UNIT' };
 const LIVE_URL = 'https://swraustin.github.io/fl-dyno-dashboard/';
@@ -389,7 +403,9 @@ function rowsToReports(rows){
   if(hi<0) throw new Error('This file does not look like the FL & Dyno form responses (no "Lease" column found).');
   const head = rows[hi].map(h=>String(h??'').trim().toLowerCase().replace(/\s+/g,' '));
   const idx = {}; for(const [k,test] of Object.entries(COLS)) idx[k]=head.findIndex(test);
-  const g = (r,k) => idx[k]>=0 ? r[idx[k]] : null;
+  const leaseCols = head.map((h,i)=>/^lease\s*\d*$/.test(h)?i:-1).filter(i=>i>=0);
+  const g0 = (r,k) => idx[k]>=0 ? r[idx[k]] : null;
+  const g = (r,k) => k==='lease' ? (leaseCols.map(i=>r[i]).find(v=>v!=null && String(v).trim()!=='') ?? null) : g0(r,k);
   const out=[];
   rows.slice(hi+1).forEach((r,i)=>{
     if(!r || !g(r,'lease') || !g(r,'well')) return;
@@ -417,7 +433,7 @@ function parseFiles(v){
   return s.split(/[;\s]+(?=https?:)/).map(x=>x.trim().replace(/;$/,'')).filter(x=>/^https?:/.test(x));
 }
 /* ---------- merge Excel rows with instant rows from the Power Automate list ---------- */
-const sources = { repExcel:null, reqExcel:null, list:[] };
+const sources = { repExcel:null, reqExcel:null, repHist:null, reqHist:null, list:[] };
 function listRowsFor(kind){
   const map = QMAP[kind]; const ids = Object.keys(map);
   if(!ids.length) return null;
@@ -430,6 +446,7 @@ function listRowsFor(kind){
 }
 function mergeRows(excel, extra){
   if(!extra || extra.length<2) return excel;
+  { const xi = extra.findIndex(r=>r && r.some(c=>/^\s*(lease|priority)\s*$/i.test(String(c??'')))); if(xi>0) extra = extra.slice(xi); }
   if(!excel) return extra;
   const hi = excel.findIndex(r=>r && r.some(c=>/^\s*(lease|priority)\s*$/i.test(String(c??''))));
   const eh = (excel[hi>=0?hi:0]||[]).map(h=>String(h??'').trim());
@@ -443,9 +460,9 @@ function mergeRows(excel, extra){
   return out;
 }
 function rebuild(){
-  const rr = mergeRows(sources.repExcel, listRowsFor('report'));
+  const rr = mergeRows(mergeRows(sources.repHist, sources.repExcel), listRowsFor('report'));
   if(rr){ try{ state.reports = rowsToReports(rr); }catch(e){} }
-  const qq = mergeRows(sources.reqExcel, listRowsFor('request'));
+  const qq = mergeRows(mergeRows(sources.reqHist, sources.reqExcel), listRowsFor('request'));
   if(qq && typeof req!=='undefined'){ try{ req.rows = rowsToRequests(qq); }catch(e){} }
 }
 
@@ -678,7 +695,8 @@ function rowsToRequests(rows){
   if(hi<0) throw new Error('This file does not look like the Fluid Level Request responses (no "Priority" column).');
   const head = rows[hi].map(h=>String(h??'').trim().toLowerCase().replace(/\s+/g,' '));
   const idx={}; for(const [k,t] of Object.entries(RCOLS)) idx[k]=head.findIndex(t);
-  const g=(r,k)=>idx[k]>=0?r[idx[k]]:null;
+  const leaseCols = head.map((h,i)=>/^lease\s*\d*$/.test(h)?i:-1).filter(i=>i>=0);
+  const g=(r,k)=> k==='lease' ? (leaseCols.map(i=>r[i]).find(v=>v!=null && String(v).trim()!=='') ?? null) : (idx[k]>=0?r[idx[k]]:null);
   return rows.slice(hi+1).filter(r=>r && g(r,'lease') && g(r,'well')).map((r,i)=>({
     id:String(g(r,'id')??i+1), date:toISODate(g(r,'completed'))||today(), ...(c=>({lease:c.lease, well:c.well}))(canon(g(r,'lease'), g(r,'well'))),
     by:String(g(r,'by')||g(r,'name')||'').trim(), need:String(g(r,'need')||'Fluid level only'), priority:String(g(r,'priority')||'Routine'),
@@ -798,7 +816,10 @@ async function cloudFindFiles(){
     const found = (await graph(`/sites/${cloud.siteId}/drive/root/search(q='xlsx')?$select=id,name,file,eTag,lastModifiedDateTime&$top=200`)).value || [];
     rep = rep || pick(found, CLOUD.reportsFile); rq = rq || pick(found, CLOUD.requestsFile);
   }
-  return { rep, rq, master: pick(items, CLOUD.masterFile) };
+  let hist = { rep:null, rq:null };
+  try{ const found2 = (await graph(`/sites/${cloud.siteId}/drive/root/search(q='backup')?$select=id,name,file,eTag,lastModifiedDateTime&$top=50`)).value || [];
+    hist.rep = pick(found2, CLOUD.reportsBackup); hist.rq = pick(found2, CLOUD.requestsBackup); }catch{}
+  return { rep, rq, master: pick(items, CLOUD.masterFile), hist };
 }
 function cloudHandle(item){
   return { name:item.name, id:item.id, etag:null, cached:null,
@@ -831,8 +852,11 @@ async function cloudLoadList(){
   }catch(e){ return false; }   // list not created yet - Excel files still work
 }
 async function cloudAttach(){
-  const { rep, rq, master } = await cloudFindFiles();
+  const { rep, rq, master, hist } = await cloudFindFiles();
   await cloudLoadMaster(master);
+  const readXlsx = async it => { if(!it) return null; try{ const buf=await graph(`/sites/${cloud.siteId}/drive/items/${it.id}/content`, true); const wb=XLSX.read(buf,{type:'array',cellDates:true}); return XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,raw:true,defval:null}); }catch{ return null; } };
+  if(!sources.repHist) sources.repHist = await readXlsx(hist?.rep);
+  if(!sources.reqHist) sources.reqHist = await readXlsx(hist?.rq);
   await cloudLoadList();
   if(!cloud.listTimer) cloud.listTimer = setInterval(()=>{ if(!document.hidden) cloudLoadList(); }, CHECK_EVERY_MS);
   if(rep && !state.file){ state.file = cloudHandle(rep); await loadFile(); }
