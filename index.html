@@ -130,6 +130,8 @@ ol.steps li{margin:6px 0}
       <div class="row" style="justify-content:space-between;margin-bottom:10px">
         <h2 style="margin:0">All Wells – Latest Shot</h2>
         <div class="row">
+          <select id="flRouteFilter" style="width:auto"><option value="">All routes</option></select>
+          <select id="flForemanFilter" style="width:auto"><option value="">All foremen</option></select>
           <select id="flLeaseFilter" style="width:auto"><option value="">All leases</option></select>
           <select id="flFlagFilter" style="width:auto">
             <option value="">All wells</option><option value="flag">Flagged only</option><option value="overdue">Overdue (90+ days)</option>
@@ -247,8 +249,15 @@ const CLOUD = {
   sitePath: '/sites/SWRFLDynoReports',
   reportsFile: /dyno report.*\.xlsx$/i,                // SWR Well Tech FL & Dyno Report.xlsx
   requestsFile: /fluid level request.*\.xlsx$/i,       // SWR Fluid Level Request.xlsx
-  scopes: ['Files.Read.All', 'Sites.Read.All']
+  scopes: ['Files.Read.All', 'Sites.Read.All'],
+  masterFile: /master_wells.*\.xlsx$/i,               // SWR_Master_Wells.xlsx (copy on the site)
+  listName: 'FL Dyno Submissions'                      // filled instantly by the Power Automate flows
 };
+/* Forms question IDs -> question titles, used to read the Power Automate list.
+   (The flows store each response exactly as Microsoft Forms returns it.) */
+const QMAP = { report:{}, request:{} };
+/* Lease names people type that mean a master-list lease */
+const LEASE_ALIASES = { 'CDU':'CENTRAL DRINKARD UNIT', 'CDU TRACT 19':'CENTRAL DRINKARD UNIT', 'TRACT 19 BATTERY':'CENTRAL DRINKARD UNIT', 'CENTRAL DRINKARD':'CENTRAL DRINKARD UNIT' };
 const LIVE_URL = 'https://swraustin.github.io/fl-dyno-dashboard/';
 if(!/^https?:$/.test(location.protocol) && !/[?&]local=1/.test(location.search)){ location.replace(LIVE_URL); }
 const CLOUD_ON = !!CLOUD.clientId && /^https?:$/.test(location.protocol) && !!window.msal;
@@ -265,6 +274,39 @@ const normLease = s => String(s||'').trim().replace(/\s+/g,' ');
 const normWell = s => String(s||'').trim().replace(/^#\s*/,'').replace(/^(well\s*#?\s*)/i,'');
 const wellKey = (lease, well) => (normLease(lease) + ' ' + normWell(well)).toLowerCase();
 const wellName = (lease, well) => `${normLease(lease)} #${normWell(well)}`;
+const MASTER = { loaded:false, byKey:new Map(), byLease:new Map() };
+function loadMaster(rows){
+  const hi = rows.findIndex(r=>r && r.some(c=>/^well name$/i.test(String(c??'').trim())));
+  if(hi<0) return;
+  const H = rows[hi].map(h=>String(h??'').trim().toLowerCase());
+  const ix = n => H.indexOf(n);
+  const c = {api:ix('api14'), lease:ix('well name'), well:ix('well number'), pumper:ix('pumper'), route:ix('route'), foreman:ix('foreman'), field:ix('field'), status:ix('well status'), state:ix('state')};
+  MASTER.byKey.clear(); MASTER.byLease.clear();
+  rows.slice(hi+1).forEach(r=>{
+    if(!r || !r[c.lease]) return;
+    const rec = { api:String(r[c.api]??''), lease:String(r[c.lease]).trim().toUpperCase().replace(/\s+/g,' '), well:String(r[c.well]??'').trim().toUpperCase(),
+      pumper:r[c.pumper]||'', route:r[c.route]||'', foreman:r[c.foreman]||'', field:r[c.field]||'', status:r[c.status]||'', state:r[c.state]||'' };
+    MASTER.byKey.set(rec.lease+'|'+rec.well, rec);
+    if(!MASTER.byLease.has(rec.lease)) MASTER.byLease.set(rec.lease, []);
+    MASTER.byLease.get(rec.lease).push(rec);
+  });
+  MASTER.loaded = MASTER.byKey.size>0;
+}
+/* Map what someone typed to the master-list lease/well when possible */
+function canon(lease, well){
+  let L = normLease(lease).toUpperCase(), W = normWell(well).toUpperCase();
+  if(!MASTER.loaded) return { lease:normLease(lease), well:normWell(well), m:null };
+  if(LEASE_ALIASES[L]) L = LEASE_ALIASES[L]; else if(/^CDU\b/.test(L)) L = 'CENTRAL DRINKARD UNIT';
+  const list = MASTER.byLease.get(L);
+  if(list){
+    let m = MASTER.byKey.get(L+'|'+W);
+    if(!m){ const base = x => x.replace(/[A-Z]+$/,'').replace(/^0+/,''); const c = list.filter(x=>base(x.well)===base(W)); if(c.length===1) m=c[0]; }
+    if(m) return { lease:m.lease, well:m.well, m };
+    return { lease:L, well:W, m:null };
+  }
+  return { lease:normLease(lease), well:normWell(well), m:null };
+}
+function masterOf(lease, well){ return MASTER.byKey.get(String(lease).toUpperCase()+'|'+String(well).toUpperCase()) || null; }
 const iso = d => { const z=new Date(d); z.setMinutes(z.getMinutes()-z.getTimezoneOffset()); return z.toISOString().slice(0,10); };
 const today = () => iso(new Date());
 const daysSince = ds => Math.round((new Date(today()) - new Date(ds)) / 86400000);
@@ -312,7 +354,7 @@ async function loadFile(auto){
       const ws = wb.Sheets[wb.SheetNames[0]];
       rows = XLSX.utils.sheet_to_json(ws, {header:1, raw:true, defval:null});
     }
-    state.reports = rowsToReports(rows);
+    sources.repExcel = rows; rebuild(); if(!state.reports.length) state.reports = rowsToReports(rows);
     state.loadedAt = new Date(); state.lastMod = f.lastModified; state.fileMod = f.lastModified ? new Date(f.lastModified) : null;
     setPill();
     $('#btnRefresh').disabled=false; $('#btnConnect').textContent='Change file'; $('#connectBanner').style.display='none';
@@ -357,23 +399,61 @@ function rowsToReports(rows){
     const rep = {
       id: String(g(r,'id') ?? i+1), date: toISODate(g(r,'date')) || completed || today(), completed,
       tech: String(g(r,'tech') || g(r,'name') || '').trim(), email: g(r,'email')||'',
-      lease: normLease(g(r,'lease')), well: normWell(g(r,'well')), testType:t,
+      ...(c=>({lease:c.lease, well:c.well}))(canon(g(r,'lease'), g(r,'well'))), testType:t,
       fl: { fluidLevel:fl, pumpDepth:pd, fap:(fl!=null&&pd!=null)?Math.round(pd-fl):null, csgPsi:num(g(r,'csgPsi')), pip:num(g(r,'pip')) },
       dyno: { spm:num(g(r,'spm')), strokeLen:num(g(r,'strokeLen')), pprl:num(g(r,'pprl')), mprl:num(g(r,'mprl')), fillage:num(g(r,'fillage')), rodLoad:num(g(r,'rodLoad')), diagnosis:String(g(r,'diagnosis')||'') },
       prod: { bopd:num(g(r,'bopd')), bwpd:num(g(r,'bwpd')), mcfd:num(g(r,'mcfd')) },
       recommendation: String(g(r,'recommendation')||''), notes: String(g(r,'notes')||''),
-      files: String(g(r,'files')||'').split(/[;\s]+(?=https?:)/).map(s=>s.trim().replace(/;$/,'')).filter(s=>/^https?:/.test(s))
+      files: parseFiles(g(r,'files'))
     };
     out.push(rep);
   });
   return out.sort((a,b)=> (a.date+(a.completed||'')+a.id).localeCompare(b.date+(b.completed||'')+b.id, undefined, {numeric:true}));
 }
 
+function parseFiles(v){
+  const s = String(v||'').trim(); if(!s) return [];
+  if(s.startsWith('[')){ try{ return JSON.parse(s).map(f=>f.link||f.url||'').filter(u=>/^https?:/.test(u)); }catch{} }
+  return s.split(/[;\s]+(?=https?:)/).map(x=>x.trim().replace(/;$/,'')).filter(x=>/^https?:/.test(x));
+}
+/* ---------- merge Excel rows with instant rows from the Power Automate list ---------- */
+const sources = { repExcel:null, reqExcel:null, list:[] };
+function listRowsFor(kind){
+  const map = QMAP[kind]; const ids = Object.keys(map);
+  if(!ids.length) return null;
+  const header = ['Id','Completion time','Email','Name', ...ids.map(i=>map[i])];
+  const rows = sources.list.filter(it=>String(it.kind).toLowerCase()===kind).map(it=>{
+    let d={}; try{ d=JSON.parse(it.data||'{}'); }catch{}
+    return [String(it.id), d.submitDate||it.created||null, d.responder||'', '', ...ids.map(i=>{ const v=d[i]; return (v && typeof v==='object') ? JSON.stringify(v) : (v ?? null); })];
+  });
+  return [header, ...rows];
+}
+function mergeRows(excel, extra){
+  if(!extra || extra.length<2) return excel;
+  if(!excel) return extra;
+  const hi = excel.findIndex(r=>r && r.some(c=>/^\s*(lease|priority)\s*$/i.test(String(c??''))));
+  const eh = (excel[hi>=0?hi:0]||[]).map(h=>String(h??'').trim());
+  const norm = h=>h.toLowerCase().replace(/\s+/g,' ');
+  const header = [...eh]; extra[0].forEach(h=>{ if(!header.some(x=>norm(x)===norm(h))) header.push(h); });
+  const pos = h=>header.findIndex(x=>norm(x)===norm(h));
+  const idCol = eh.findIndex(h=>norm(h)==='id');
+  const have = new Set(excel.slice((hi>=0?hi:0)+1).map(r=>String(r?.[idCol]??'')));
+  const out = [header, ...excel.slice((hi>=0?hi:0)+1).map(r=>{ const a=new Array(header.length).fill(null); eh.forEach((h,i)=>a[pos(h)]=r?.[i]??null); return a; })];
+  extra.slice(1).forEach(r=>{ if(have.has(String(r[0]))) return; const a=new Array(header.length).fill(null); extra[0].forEach((h,i)=>a[pos(h)]=r[i]); out.push(a); });
+  return out;
+}
+function rebuild(){
+  const rr = mergeRows(sources.repExcel, listRowsFor('report'));
+  if(rr){ try{ state.reports = rowsToReports(rr); }catch(e){} }
+  const qq = mergeRows(sources.reqExcel, listRowsFor('request'));
+  if(qq && typeof req!=='undefined'){ try{ req.rows = rowsToRequests(qq); }catch(e){} }
+}
+
 /* ---------- wells & summaries ---------- */
 function allWells(){
   const m=new Map();
   state.reports.forEach(r=>{ const k=wellKey(r.lease,r.well); const w=m.get(k)||{lease:r.lease, well:r.well, n:0}; w.n++; if(r.fl.pumpDepth!=null) w.pumpDepth=r.fl.pumpDepth; m.set(k,w); });
-  return [...m.values()].sort((a,b)=> a.lease.localeCompare(b.lease) || String(a.well).localeCompare(String(b.well),undefined,{numeric:true}));
+  return [...m.values()].map(w=>{ const mm=masterOf(w.lease,w.well); return {...w, m:mm, route:mm?.route||'', foreman:mm?.foreman||'', pumper:mm?.pumper||''}; }).sort((a,b)=> a.lease.localeCompare(b.lease) || String(a.well).localeCompare(String(b.well),undefined,{numeric:true}));
 }
 function wellReports(lease, well){ const k=wellKey(lease,well); return state.reports.filter(r=>wellKey(r.lease,r.well)===k); }
 function flagsFor(last, lastD, lastDate){
@@ -393,7 +473,7 @@ function wellSummary(){
     return { ...w, h, last, prev, lastD, lastAny, change,
       date:lastAny?.date||null, fl:last?.fl.fluidLevel??null, fap:last?.fl.fap??null, fillage:lastD?.dyno.fillage??null,
       pprl:lastD?.dyno.pprl??null, rodLoad:lastD?.dyno.rodLoad??null, rec:lastAny?.recommendation||'',
-      days:lastAny?daysSince(lastAny.date):null, flags:flagsFor(last,lastD,lastAny?.date).concat(typeof openReqKeys==='function' && openReqKeys().has(wellKey(w.lease,w.well)) ? [['warn','📋 FL requested']] : []) };
+      days:lastAny?daysSince(lastAny.date):null, flags:flagsFor(last,lastD,lastAny?.date).concat(MASTER.loaded && !w.m ? [['warn','? Not in master list']] : []).concat(typeof openReqKeys==='function' && openReqKeys().has(wellKey(w.lease,w.well)) ? [['warn','📋 FL requested']] : []) };
   });
 }
 
@@ -414,8 +494,10 @@ function renderTable(tbl, cols, rows, sortKey, onRow){
 /* ---------- FL & Dyno tab ---------- */
 function renderFL(){
   let rows=wellSummary(); const all=rows;
-  const lease=$('#flLeaseFilter').value, flag=$('#flFlagFilter').value, q=$('#flSearch').value.trim().toLowerCase();
+  const lease=$('#flLeaseFilter').value, flag=$('#flFlagFilter').value, q=$('#flSearch').value.trim().toLowerCase(), route=$('#flRouteFilter').value, fm=$('#flForemanFilter').value;
   if(lease) rows=rows.filter(r=>r.lease===lease);
+  if(route) rows=rows.filter(r=>r.route===route);
+  if(fm) rows=rows.filter(r=>r.foreman===fm);
   if(flag==='flag') rows=rows.filter(r=>r.flags.length);
   if(flag==='overdue') rows=rows.filter(r=>r.days==null||r.days>=90);
   if(q) rows=rows.filter(r=>wellName(r.lease,r.well).toLowerCase().includes(q));
@@ -427,7 +509,7 @@ function renderFL(){
   ].map(([v,l])=>`<div class="tile"><div class="v">${fmt(v)}</div><div class="l">${l}</div></div>`).join('');
   rows.forEach(r=>r.flagsN=r.flags.length);
   renderTable($('#flTable'), [
-    {k:'lease',label:'Lease'},{k:'well',label:'Well'},
+    {k:'lease',label:'Lease'},{k:'well',label:'Well'},{k:'route',label:'Route',html:r=>esc(r.route||'—')},
     {k:'date',label:'Last test',html:r=>r.date?`${fmtDate(r.date)} <span class="hint">(${r.days}d)</span>`:'—'},
     {k:'fl',label:'FL (ft)',num:1,html:r=>fmt(r.fl)},
     {k:'change',label:'Change',num:1,html:r=>r.change==null?'—':r.change===0?'0':`<span class="${r.change>0?'up':'down'}">${r.change>0?'▲':'▼'} ${fmt(Math.abs(r.change))}</span>`},
@@ -449,7 +531,7 @@ function showWell(w, keepScroll){
   const latestFiles=[...h].reverse().find(r=>r.files.length);
   box.innerHTML = `
     <div class="row" style="justify-content:space-between"><h2 style="margin:0">${esc(wellName(w.lease,w.well))}</h2>
-      <div class="row"><span class="hint">${w.pumpDepth!=null?'Pump depth '+fmt(w.pumpDepth)+' ft · ':''}${h.length} report${h.length===1?'':'s'}</span>
+      <div class="row"><span class="hint">${w.m?esc([w.m.route,'Pumper: '+(w.m.pumper||'—'),'Foreman: '+(w.m.foreman||'—'),w.m.field,'API '+w.m.api].filter(Boolean).join(' · '))+' · ':(MASTER.loaded?'Not in master well list · ':'')}${w.pumpDepth!=null?'Pump depth '+fmt(w.pumpDepth)+' ft · ':''}${h.length} report${h.length===1?'':'s'}</span>
       <button class="btn sm" onclick="document.getElementById('wellDetail').style.display='none';state.detailKey=null">Close</button></div></div>
     <div class="charts" style="margin-top:12px">
       <div><h3>Fluid above pump (ft)</h3><div class="chart" id="chFap"></div></div>
@@ -568,11 +650,11 @@ $('#btnEmail').onclick = async ()=>{
 /* ---------- wiring ---------- */
 function switchTab(t){ $$('nav button').forEach(b=>b.classList.toggle('active',b.dataset.tab===t)); $$('.tab').forEach(s=>s.classList.toggle('active',s.id==='tab-'+t)); window.scrollTo(0,0); }
 $$('nav button').forEach(b=>b.onclick=()=>switchTab(b.dataset.tab));
-['#flLeaseFilter','#flFlagFilter','#flSearch'].forEach(s=>$(s).addEventListener('input',renderFL));
+['#flLeaseFilter','#flFlagFilter','#flSearch','#flRouteFilter','#flForemanFilter'].forEach(s=>$(s).addEventListener('input',renderFL));
 ['#logFrom','#logTo','#logSearch'].forEach(s=>$(s).addEventListener('input',renderLog));
 $('#btnConnect').onclick=pickFile;
 $('#btnRefresh').onclick=loadFile;
-function fillLeaseFilter(){ const sel=$('#flLeaseFilter'), cur=sel.value; const leases=[...new Set(allWells().map(w=>w.lease))]; sel.innerHTML='<option value="">All leases</option>'+leases.map(l=>`<option ${l===cur?'selected':''}>${esc(l)}</option>`).join(''); }
+function fillLeaseFilter(){ const ws=allWells(); const fill=(id,label,vals)=>{ const sel=$(id), cur=sel.value; sel.innerHTML=`<option value="">${label}</option>`+[...new Set(vals.filter(Boolean))].sort().map(v=>`<option ${v===cur?'selected':''}>${esc(v)}</option>`).join(''); }; fill('#flLeaseFilter','All leases',ws.map(w=>w.lease)); fill('#flRouteFilter','All routes',ws.map(w=>w.route)); fill('#flForemanFilter','All foremen',ws.map(w=>w.foreman)); }
 function renderAll(){ fillLeaseFilter(); renderFL(); renderLog(); renderWells(); if(typeof renderRequests==='function') renderRequests(); }
 
 
@@ -598,7 +680,7 @@ function rowsToRequests(rows){
   const idx={}; for(const [k,t] of Object.entries(RCOLS)) idx[k]=head.findIndex(t);
   const g=(r,k)=>idx[k]>=0?r[idx[k]]:null;
   return rows.slice(hi+1).filter(r=>r && g(r,'lease') && g(r,'well')).map((r,i)=>({
-    id:String(g(r,'id')??i+1), date:toISODate(g(r,'completed'))||today(), lease:normLease(g(r,'lease')), well:normWell(g(r,'well')),
+    id:String(g(r,'id')??i+1), date:toISODate(g(r,'completed'))||today(), ...(c=>({lease:c.lease, well:c.well}))(canon(g(r,'lease'), g(r,'well'))),
     by:String(g(r,'by')||g(r,'name')||'').trim(), need:String(g(r,'need')||'Fluid level only'), priority:String(g(r,'priority')||'Routine'),
     reason:String(g(r,'reason')||''), needBy:toISODate(g(r,'needBy')), notes:String(g(r,'notes')||'')
   }));
@@ -669,7 +751,7 @@ async function loadReq(auto){
   if(!req.file) return;
   const before=req.rows.length;
   try{
-    const f=await req.file.getFile(); req.rows=rowsToRequests(await readRows(f)); req.lastMod=f.lastModified;
+    const f=await req.file.getFile(); sources.reqExcel=await readRows(f); req.rows=rowsToRequests(sources.reqExcel); rebuild(); req.lastMod=f.lastModified;
     const p=$('#reqPill'); p.classList.add('ok'); p.textContent=`● Live · ${req.rows.length} requests · checked ${new Date().toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})}`;
     $('#reqBanner').style.display='none'; $('#btnReqLoad').textContent='Change file';
     renderRequests(); renderFL();
@@ -716,7 +798,7 @@ async function cloudFindFiles(){
     const found = (await graph(`/sites/${cloud.siteId}/drive/root/search(q='xlsx')?$select=id,name,file,eTag,lastModifiedDateTime&$top=200`)).value || [];
     rep = rep || pick(found, CLOUD.reportsFile); rq = rq || pick(found, CLOUD.requestsFile);
   }
-  return { rep, rq };
+  return { rep, rq, master: pick(items, CLOUD.masterFile) };
 }
 function cloudHandle(item){
   return { name:item.name, id:item.id, etag:null, cached:null,
@@ -728,8 +810,31 @@ function cloudHandle(item){
       this.etag = meta.eTag; return this.cached;
     } };
 }
+async function cloudLoadMaster(item){
+  if(!item || MASTER.loaded) return;
+  try{ const buf = await graph(`/sites/${cloud.siteId}/drive/items/${item.id}/content`, true);
+    const wb = XLSX.read(buf, {type:'array'}); loadMaster(XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], {header:1, raw:false, defval:null}));
+  }catch(e){ console.warn('master list', e); }
+}
+async function cloudLoadList(){
+  try{
+    let url = `/sites/${cloud.siteId}/lists/${encodeURIComponent(CLOUD.listName)}/items?expand=fields&$top=999`, items=[];
+    while(url){ const r = await graph(url); items = items.concat(r.value||[]); url = r['@odata.nextLink'] ? r['@odata.nextLink'].replace('https://graph.microsoft.com/v1.0','') : null; }
+    const list = items.map(i=>({ id:i.fields?.Title, kind:i.fields?.FormKind, data:i.fields?.Data, created:i.createdDateTime }));
+    const sig = list.length+'|'+items.map(i=>i.lastModifiedDateTime).sort().pop();
+    if(sig===cloud.listSig) return false;
+    const before = state.reports.length + (req.rows?.length||0);
+    cloud.listSig = sig; sources.list = list; rebuild(); renderAll(); if(state.file) setPill();
+    const after = state.reports.length + (req.rows?.length||0);
+    if(cloud.listLoaded && after>before) toast(`${after-before} new submission${after-before===1?'':'s'} loaded.`, 5000);
+    cloud.listLoaded = true; return true;
+  }catch(e){ return false; }   // list not created yet - Excel files still work
+}
 async function cloudAttach(){
-  const { rep, rq } = await cloudFindFiles();
+  const { rep, rq, master } = await cloudFindFiles();
+  await cloudLoadMaster(master);
+  await cloudLoadList();
+  if(!cloud.listTimer) cloud.listTimer = setInterval(()=>{ if(!document.hidden) cloudLoadList(); }, CHECK_EVERY_MS);
   if(rep && !state.file){ state.file = cloudHandle(rep); await loadFile(); }
   if(rq && !req.file){ req.file = cloudHandle(rq); await loadReq(); }
   const b=$('#connectBanner');
