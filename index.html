@@ -1,0 +1,809 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SWR Well Tech – FL &amp; Dyno Dashboard</title>
+<style>
+:root{
+  color-scheme: light;
+  --bg:#f4f5f7; --surface-1:#ffffff; --surface-2:#f0f2f5; --border:#d9dde3;
+  --text-primary:#191919; --text-secondary:#5f6670; --grid:#e6e8ec;
+  --accent:#1b64be; --accent-ink:#ffffff;
+  --series-1:#257de0; --series-2:#f47230;
+  --good:#1f7a3a; --good-bg:#e5f4ea; --warn:#9a5b00; --warn-bg:#fff2d6; --crit:#b42318; --crit-bg:#fde8e6;
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    color-scheme: dark;
+    --bg:#111214; --surface-1:#191919; --surface-2:#222326; --border:#34363b;
+    --text-primary:#efefef; --text-secondary:#9c9c9c; --grid:#2c2e32;
+    --accent:#338ced; --accent-ink:#0b0b0b;
+    --series-1:#338ced; --series-2:#e76624;
+    --good:#4cc46a; --good-bg:#16301f; --warn:#e8a93a; --warn-bg:#33270f; --crit:#f07067; --crit-bg:#3a1714;
+  }
+}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.45 "Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif;background:var(--bg);color:var(--text-primary)}
+header{background:var(--surface-1);border-bottom:1px solid var(--border);padding:12px 20px;display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:5}
+header h1{font-size:18px;margin:0}
+header .sub{color:var(--text-secondary);font-size:12px}
+.conn{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.pill{font-size:12px;padding:3px 10px;border-radius:999px;border:1px solid var(--border);color:var(--text-secondary);max-width:420px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pill.ok{color:var(--good);background:var(--good-bg);border-color:transparent}
+nav{display:flex;gap:4px;padding:0 20px;background:var(--surface-1);border-bottom:1px solid var(--border);overflow-x:auto}
+nav button{background:none;border:0;border-bottom:3px solid transparent;padding:12px 14px;font:inherit;font-weight:600;color:var(--text-secondary);cursor:pointer;white-space:nowrap}
+nav button.active{color:var(--text-primary);border-bottom-color:var(--accent)}
+main{padding:20px;max-width:1280px;margin:0 auto}
+.tab{display:none}.tab.active{display:block}
+.card{background:var(--surface-1);border:1px solid var(--border);border-radius:10px;padding:16px 18px;margin-bottom:16px}
+.card h2{font-size:15px;margin:0 0 12px}
+.card h3{font-size:13px;margin:0 0 8px;color:var(--text-secondary);text-transform:uppercase;letter-spacing:.04em}
+.grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(170px,1fr))}
+label{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:600;color:var(--text-secondary)}
+input,select,textarea{font:inherit;color:var(--text-primary);background:var(--surface-1);border:1px solid var(--border);border-radius:6px;padding:7px 9px;width:100%}
+input:focus,select:focus,textarea:focus{outline:2px solid var(--accent);outline-offset:-1px}
+input[readonly]{background:var(--surface-2)}
+textarea{min-height:80px;resize:vertical}
+.btn{font:inherit;font-weight:600;border-radius:6px;padding:8px 14px;border:1px solid var(--border);background:var(--surface-1);color:var(--text-primary);cursor:pointer}
+.btn.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.btn.sm{padding:4px 10px;font-size:12px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.hint{font-size:12px;color:var(--text-secondary)}
+.banner{border-radius:8px;padding:10px 14px;margin-bottom:16px;font-size:13px}
+.banner.warn{background:var(--warn-bg);color:var(--warn)}
+.banner.crit{background:var(--crit-bg);color:var(--crit)}
+.banner.good{background:var(--good-bg);color:var(--good)}
+.compare{margin-top:10px;padding:10px 12px;border-radius:8px;background:var(--surface-2);font-size:13px}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{text-align:left;padding:7px 9px;border-bottom:1px solid var(--grid);white-space:nowrap}
+th{font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--text-secondary);position:sticky;top:0;background:var(--surface-1);cursor:pointer;user-select:none}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+tbody tr:hover{background:var(--surface-2)}
+tr.click{cursor:pointer}
+.tablewrap{overflow:auto;max-height:560px}
+.badge{display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;margin-right:4px}
+.badge.good{color:var(--good);background:var(--good-bg)}
+.badge.warn{color:var(--warn);background:var(--warn-bg)}
+.badge.crit{color:var(--crit);background:var(--crit-bg)}
+.up{color:var(--good)}.down{color:var(--crit)}
+.tiles{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));margin-bottom:16px}
+.tile{background:var(--surface-1);border:1px solid var(--border);border-radius:10px;padding:12px 14px}
+.tile .v{font-size:26px;font-weight:700;font-variant-numeric:tabular-nums}
+.tile .l{font-size:12px;color:var(--text-secondary)}
+.charts{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(360px,1fr))}
+.chart{position:relative}
+.chart svg{display:block;width:100%;height:auto}
+.chart .tt{position:absolute;pointer-events:none;background:var(--surface-1);border:1px solid var(--border);border-radius:6px;padding:6px 9px;font-size:12px;box-shadow:0 2px 8px rgba(0,0,0,.15);display:none;white-space:nowrap}
+.legend{display:flex;gap:14px;font-size:12px;color:var(--text-secondary);margin-bottom:4px}
+.legend i{display:inline-block;width:14px;height:3px;border-radius:2px;vertical-align:middle;margin-right:5px}
+.empty{color:var(--text-secondary);padding:20px;text-align:center}
+.files a{display:inline-block;margin:2px 10px 2px 0;color:var(--accent);cursor:pointer;text-decoration:underline}
+.thumbs img{max-width:320px;max-height:220px;border:1px solid var(--border);border-radius:6px;margin:4px 8px 4px 0;cursor:pointer}
+.toast{position:fixed;bottom:20px;right:20px;background:var(--text-primary);color:var(--surface-1);padding:10px 16px;border-radius:8px;font-size:13px;display:none;z-index:20;max-width:420px}
+dialog{border:1px solid var(--border);border-radius:10px;background:var(--surface-1);color:var(--text-primary);max-width:900px;width:92vw;padding:0}
+dialog::backdrop{background:rgba(0,0,0,.45)}
+.dlg-h{display:flex;justify-content:space-between;align-items:center;padding:12px 16px;border-bottom:1px solid var(--border)}
+.dlg-b{padding:16px;max-height:75vh;overflow:auto}
+.kv{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:6px 16px;font-size:13px}
+.kv div span{color:var(--text-secondary)}
+@media (max-width:640px){main{padding:12px}.charts{grid-template-columns:1fr}}
+</style>
+<style>
+.bigbtn{display:inline-block;font-size:17px;font-weight:700;padding:14px 22px;border-radius:10px;background:var(--accent);color:var(--accent-ink);text-decoration:none}
+.linkbox{font-family:Consolas,monospace;font-size:14px;padding:8px 10px;border:1px solid var(--border);border-radius:6px;background:var(--surface-2);user-select:all;word-break:break-all}
+ol.steps li{margin:6px 0}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>SWR Well Tech – FL &amp; Dyno Dashboard</h1>
+    <div class="sub">Southwest Royalties, Inc. · Reports come from the Well Tech FL &amp; Dyno Report form</div>
+  </div>
+  <div class="conn">
+    <span id="connPill" class="pill">No responses file loaded</span>
+    <a class="btn" id="btnForm" target="_blank" rel="noopener">Open report form ↗</a>
+    <button id="btnConnect" class="btn primary">Load responses file</button>
+    <button id="btnRefresh" class="btn" disabled>Refresh</button>
+  </div>
+</header>
+<nav>
+  <button data-tab="fldyno" class="active">Fluid Levels &amp; Dynos</button>
+  <button data-tab="requests">FL Requests <span id="reqCount" class="badge warn" style="display:none"></span></button>
+  <button data-tab="log">Report Log</button>
+  <button data-tab="submit">Submit a Report</button>
+  <button data-tab="wells">Well List</button>
+</nav>
+<main>
+  <div id="connectBanner" class="banner warn">
+    <b>To load reports:</b> click <b>Load responses file</b> and pick the form's responses workbook
+    (<code>SWR Well Tech FL &amp; Dyno Report.xlsx</code>) from the synced <b>SWR FL &amp; Dyno Reports – Documents</b> folder (sync it once from the SharePoint site's Documents page with the <b>Sync</b> button). The dashboard remembers it — next time just click <b>Refresh</b>.
+    You can also pick a <code>.csv</code> or <code>.xlsx</code> downloaded from the form's <i>View responses</i> page.
+  </div>
+
+  <!-- ================= FL & DYNO ================= -->
+  <section id="tab-fldyno" class="tab active">
+    <div class="tiles" id="flTiles"></div>
+    <div class="card">
+      <div class="row" style="justify-content:space-between;margin-bottom:10px">
+        <h2 style="margin:0">All Wells – Latest Shot</h2>
+        <div class="row">
+          <select id="flLeaseFilter" style="width:auto"><option value="">All leases</option></select>
+          <select id="flFlagFilter" style="width:auto">
+            <option value="">All wells</option><option value="flag">Flagged only</option><option value="overdue">Overdue (90+ days)</option>
+          </select>
+          <input id="flSearch" placeholder="Search well…" style="width:160px">
+          <button class="btn sm" id="btnEmail">Copy FL email summary</button>
+        </div>
+      </div>
+      <div class="tablewrap"><table id="flTable"><thead></thead><tbody></tbody></table></div>
+      <p class="hint">Flags: <span class="badge crit">▼ Pumped off</span> fluid above pump under 150 ft ·
+        <span class="badge warn">◐ Low fillage</span> under 70% ·
+        <span class="badge warn">⚠ High rod load</span> over 90% ·
+        <span class="badge warn">⏱ Overdue</span> no test in 90+ days. Click a well to see its history.</p>
+    </div>
+    <div class="card" id="wellDetail" style="display:none"></div>
+  </section>
+
+  <!-- ================= REQUESTS ================= -->
+  <section id="tab-requests" class="tab">
+    <div class="row" style="justify-content:space-between;margin-bottom:12px">
+      <div class="row">
+        <a class="bigbtn" id="reqFormBtn" target="_blank" rel="noopener">＋ Request a fluid level ↗</a>
+        <span class="hint">Link for anyone: <span class="linkbox" id="reqFormLink" style="display:inline-block"></span></span>
+      </div>
+      <div class="row">
+        <span id="reqPill" class="pill">No requests file loaded</span>
+        <button class="btn" id="btnReqLoad">Load requests file</button>
+      </div>
+    </div>
+    <div id="reqBanner" class="banner warn">
+      Click <b>Load requests file</b> and pick <code>SWR Fluid Level Request.xlsx</code> from the synced site Documents folder
+      (created when you choose <i>View responses → Open results in Excel</i> on the request form). It's remembered and auto-updates like the reports file.
+    </div>
+    <div class="tiles" id="reqTiles"></div>
+    <div class="card">
+      <div class="row" style="justify-content:space-between;margin-bottom:10px">
+        <h2 style="margin:0">Fluid Level Requests</h2>
+        <div class="row">
+          <select id="reqStatus" style="width:auto"><option value="open">Open</option><option value="done">Completed</option><option value="">All</option></select>
+          <input id="reqSearch" placeholder="Search well, requester…" style="width:200px">
+          <button class="btn sm" id="btnReqCopy">Copy open list for techs</button>
+        </div>
+      </div>
+      <div class="tablewrap"><table id="reqTable"><thead></thead><tbody></tbody></table></div>
+      <p class="hint">A request closes automatically when a report for that well is submitted on or after the request date (a dyno is required too if one was requested).
+        <span class="badge crit">⚑ Overdue</span> = past the "need it by" date, or ASAP open 2+ days, or "this week" open 7+ days.</p>
+    </div>
+  </section>
+
+  <!-- ================= LOG ================= -->
+  <section id="tab-log" class="tab">
+    <div class="card">
+      <div class="row" style="justify-content:space-between;margin-bottom:10px">
+        <h2 style="margin:0">All Submitted Reports</h2>
+        <div class="row">
+          <input type="date" id="logFrom" style="width:auto"> <span class="hint">to</span> <input type="date" id="logTo" style="width:auto">
+          <input id="logSearch" placeholder="Search lease, well, tech…" style="width:200px">
+        </div>
+      </div>
+      <div class="tablewrap"><table id="logTable"><thead></thead><tbody></tbody></table></div>
+    </div>
+  </section>
+
+  <!-- ================= SUBMIT ================= -->
+  <section id="tab-submit" class="tab">
+    <div class="card">
+      <h2>Submit a Fluid Level / Dyno Report</h2>
+      <p>Well techs fill out the form on a phone or computer. Each submission lands in the responses workbook on the SWR FL &amp; Dyno Reports SharePoint site, and attached files save to the site automatically.</p>
+      <p><a class="bigbtn" id="bigForm" target="_blank" rel="noopener">Open the report form ↗</a></p>
+      <p class="hint">Link to send the techs (text it, email it, or pin it in Teams):</p>
+      <div class="linkbox" id="formLink"></div>
+      <h3 style="margin-top:18px">Tips for the techs</h3>
+      <ol class="steps">
+        <li>Sign in with your Southwest Royalties Microsoft account.</li>
+        <li>One report per well. Lease name and well # should match how they're written in GreaseBook so the history lines up.</li>
+        <li>Enter numbers only in the number boxes (e.g. <b>4850</b>, not "4,850 ft").</li>
+        <li>Attach a <b>PDF or screenshot</b> of the TWM fluid level / dyno card — the form accepts PDF, pictures, Word, Excel and PowerPoint, not raw TWM data files.</li>
+      </ol>
+    </div>
+  </section>
+
+  <!-- ================= WELLS ================= -->
+  <section id="tab-wells" class="tab">
+    <div class="card">
+      <h2>Well List <span class="hint" id="wellCount"></span></h2>
+      <p class="hint">Built automatically from the reports. Every lease/well combination that has been submitted shows here — use it to catch misspelled lease names or well numbers.</p>
+      <div class="tablewrap"><table id="wellTable"><thead></thead><tbody></tbody></table></div>
+    </div>
+  </section>
+</main>
+
+<dialog id="reportDlg">
+  <div class="dlg-h"><b id="dlgTitle"></b><button class="btn sm" onclick="document.getElementById('reportDlg').close()">Close</button></div>
+  <div class="dlg-b" id="dlgBody"></div>
+</dialog>
+<div class="toast" id="toast"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script src="https://alcdn.msauth.net/browser/2.38.3/js/msal-browser.min.js"></script>
+<script>
+'use strict';
+const FORM_URL = 'https://forms.cloud.microsoft/r/cDyWkmhsh9';
+
+/* ============================================================
+   MICROSOFT SIGN-IN SETTINGS  (fill in CLIENT_ID from IT)
+   When CLIENT_ID is filled in and this page is opened from its
+   web address (https://...), everyone signs in with their SWR
+   Microsoft account and the data loads straight from SharePoint.
+   Left blank, the dashboard works in the old "load file" mode.
+   ============================================================ */
+const CLOUD = {
+  clientId: '031cb8c6-8a5a-42db-9714-db2d934aac93',                                        // Application (client) ID from IT's app registration
+  tenantId: '5efc5023-3711-4dd9-bead-e42e68e842ad',    // Southwest Royalties Microsoft 365 tenant
+  siteHost: 'swrpermian.sharepoint.com',
+  sitePath: '/sites/SWRFLDynoReports',
+  reportsFile: /dyno report.*\.xlsx$/i,                // SWR Well Tech FL & Dyno Report.xlsx
+  requestsFile: /fluid level request.*\.xlsx$/i,       // SWR Fluid Level Request.xlsx
+  scopes: ['Files.Read.All', 'Sites.Read.All']
+};
+const CLOUD_ON = !!CLOUD.clientId && /^https?:$/.test(location.protocol) && !!window.msal;
+const CHECK_EVERY_MS = 30000;   // look for new submissions every 30 seconds
+const $ = (s, el=document) => el.querySelector(s);
+const $$ = (s, el=document) => [...el.querySelectorAll(s)];
+const state = { file:null, reports:[], sort:{fl:{k:'well',d:1}, log:{k:'date',d:-1}} };
+
+/* ---------- helpers ---------- */
+const num = v => { if(v==null || v==='') return null; if(typeof v==='number') return isFinite(v)?v:null; const m=String(v).replace(/,/g,'').match(/-?\d+(\.\d+)?/); return m?+m[0]:null; };
+const fmt = (v, d=0) => v == null ? '—' : (+v).toLocaleString(undefined,{maximumFractionDigits:d});
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const normLease = s => String(s||'').trim().replace(/\s+/g,' ');
+const normWell = s => String(s||'').trim().replace(/^#\s*/,'').replace(/^(well\s*#?\s*)/i,'');
+const wellKey = (lease, well) => (normLease(lease) + ' ' + normWell(well)).toLowerCase();
+const wellName = (lease, well) => `${normLease(lease)} #${normWell(well)}`;
+const iso = d => { const z=new Date(d); z.setMinutes(z.getMinutes()-z.getTimezoneOffset()); return z.toISOString().slice(0,10); };
+const today = () => iso(new Date());
+const daysSince = ds => Math.round((new Date(today()) - new Date(ds)) / 86400000);
+const fmtDate = ds => { if(!ds) return '—'; const [y,m,d] = ds.split('-'); return `${+m}/${+d}/${y}`; };
+function toast(msg, ms=3500){ const t=$('#toast'); t.textContent=msg; t.style.display='block'; clearTimeout(t._h); t._h=setTimeout(()=>t.style.display='none', ms); }
+function toISODate(v){
+  if(v==null || v==='') return null;
+  if(v instanceof Date && !isNaN(v)) return iso(v);
+  if(typeof v==='number'){ const d=new Date(Math.round((v-25569)*86400000)); return d.toISOString().slice(0,10); }
+  const s=String(v).trim(); let m;
+  if((m=s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})/))){ const y=m[3].length===2?'20'+m[3]:m[3]; return `${y}-${m[1].padStart(2,'0')}-${m[2].padStart(2,'0')}`; }
+  if((m=s.match(/^(\d{4})-(\d{2})-(\d{2})/))) return `${m[1]}-${m[2]}-${m[3]}`;
+  const d=new Date(s); return isNaN(d)?null:iso(d);
+}
+
+/* ---------- remember the responses file (IndexedDB) ---------- */
+function idb(){ return new Promise((res,rej)=>{ const r=indexedDB.open('swr-fl-dyno-forms',1); r.onupgradeneeded=()=>r.result.createObjectStore('kv'); r.onsuccess=()=>res(r.result); r.onerror=()=>rej(r.error); }); }
+async function kvGet(k){ try{ const db=await idb(); return await new Promise(res=>{ const q=db.transaction('kv').objectStore('kv').get(k); q.onsuccess=()=>res(q.result); q.onerror=()=>res(null); }); }catch{ return null; } }
+async function kvSet(k,v){ try{ const db=await idb(); db.transaction('kv','readwrite').objectStore('kv').put(v,k); }catch{} }
+async function canRead(h, ask){ if(!h.queryPermission) return true; if(await h.queryPermission({mode:'read'})==='granted') return true; return ask && await h.requestPermission({mode:'read'})==='granted'; }
+
+async function pickFile(){
+  try{
+    if(state.pending && await canRead(state.pending,true)){ state.file=state.pending; state.pending=null; return loadFile(); }
+    if(window.showOpenFilePicker){
+      const [h]=await window.showOpenFilePicker({id:'swr-forms', types:[{description:'Form responses', accept:{'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':['.xlsx'],'text/csv':['.csv']}}]});
+      state.file=h; await kvSet('file',h); return loadFile();
+    }
+    const inp=document.createElement('input'); inp.type='file'; inp.accept='.xlsx,.csv';
+    inp.onchange=()=>{ if(inp.files[0]){ state.file={name:inp.files[0].name, getFile:async()=>inp.files[0]}; loadFile(); } }; inp.click();
+  }catch(e){ if(e.name!=='AbortError') toast('Could not open file: '+e.message, 6000); }
+}
+
+async function loadFile(auto){
+  if(!state.file) return;
+  const before = state.reports.length;
+  if(!auto) $('#connPill').textContent='Reading…';
+  try{
+    const f = await state.file.getFile();
+    let rows;
+    if(/\.csv$/i.test(f.name)) rows = parseCSV(await f.text());
+    else {
+      if(!window.XLSX) throw new Error('The Excel reader could not load (no internet?). Download the responses as CSV and load that instead.');
+      const wb = XLSX.read(await f.arrayBuffer(), {type:'array', cellDates:true});
+      const ws = wb.Sheets[wb.SheetNames[0]];
+      rows = XLSX.utils.sheet_to_json(ws, {header:1, raw:true, defval:null});
+    }
+    state.reports = rowsToReports(rows);
+    state.loadedAt = new Date(); state.lastMod = f.lastModified; state.fileMod = f.lastModified ? new Date(f.lastModified) : null;
+    setPill();
+    $('#btnRefresh').disabled=false; $('#btnConnect').textContent='Change file'; $('#connectBanner').style.display='none';
+    renderAll();
+    if(auto && state.reports.length > before) toast(`${state.reports.length-before} new report${state.reports.length-before===1?'':'s'} loaded.`, 5000);
+    startAutoUpdate();
+  }catch(e){ if(!auto){ $('#connPill').textContent='Could not read file'; toast(e.message, 8000); } }
+}
+
+function parseCSV(text){
+  const rows=[]; let row=[], cur='', q=false;
+  text=text.replace(/^﻿/,'');
+  for(let i=0;i<text.length;i++){ const c=text[i];
+    if(q){ if(c==='"'){ if(text[i+1]==='"'){ cur+='"'; i++; } else q=false; } else cur+=c; }
+    else if(c==='"') q=true; else if(c===','){ row.push(cur); cur=''; } else if(c==='\n'||c==='\r'){ if(c==='\r'&&text[i+1]==='\n') i++; row.push(cur); rows.push(row); row=[]; cur=''; } else cur+=c; }
+  if(cur!==''||row.length){ row.push(cur); rows.push(row); }
+  return rows;
+}
+
+/* ---------- map form columns -> reports ---------- */
+const COLS = {
+  id:h=>h==='id', completed:h=>h.startsWith('completion time'), email:h=>h==='email', name:h=>h==='name',
+  date:h=>h.startsWith('test date'), tech:h=>h.startsWith('well tech name'), lease:h=>h==='lease', well:h=>h.startsWith('well #')||h==='well',
+  testType:h=>h.startsWith('test type'), fluidLevel:h=>h.startsWith('fluid level from surface'), pumpDepth:h=>h.startsWith('pump intake / sn depth')||h.startsWith('pump intake/sn depth'),
+  csgPsi:h=>h.startsWith('casing pressure'), pip:h=>h.startsWith('pump intake pressure'), spm:h=>h.startsWith('strokes per minute'), strokeLen:h=>h.startsWith('stroke length'),
+  pprl:h=>h.includes('pprl'), mprl:h=>h.includes('mprl'), fillage:h=>h.startsWith('pump fillage'), rodLoad:h=>h.startsWith('rod loading'),
+  diagnosis:h=>h.startsWith('pump card diagnosis'), bopd:h=>h.includes('bopd'), bwpd:h=>h.includes('bwpd'), mcfd:h=>h.includes('mcfd'),
+  recommendation:h=>h.startsWith('recommendation'), notes:h=>h.startsWith('notes'), files:h=>h.startsWith('attach files')
+};
+function rowsToReports(rows){
+  const hi = rows.findIndex(r=>r && r.some(c=>/^\s*lease\s*$/i.test(String(c??''))));
+  if(hi<0) throw new Error('This file does not look like the FL & Dyno form responses (no "Lease" column found).');
+  const head = rows[hi].map(h=>String(h??'').trim().toLowerCase().replace(/\s+/g,' '));
+  const idx = {}; for(const [k,test] of Object.entries(COLS)) idx[k]=head.findIndex(test);
+  const g = (r,k) => idx[k]>=0 ? r[idx[k]] : null;
+  const out=[];
+  rows.slice(hi+1).forEach((r,i)=>{
+    if(!r || !g(r,'lease') || !g(r,'well')) return;
+    const t = String(g(r,'testType')||'Fluid level + Dyno');
+    const fl=num(g(r,'fluidLevel')), pd=num(g(r,'pumpDepth'));
+    const completed = toISODate(g(r,'completed'));
+    const rep = {
+      id: String(g(r,'id') ?? i+1), date: toISODate(g(r,'date')) || completed || today(), completed,
+      tech: String(g(r,'tech') || g(r,'name') || '').trim(), email: g(r,'email')||'',
+      lease: normLease(g(r,'lease')), well: normWell(g(r,'well')), testType:t,
+      fl: { fluidLevel:fl, pumpDepth:pd, fap:(fl!=null&&pd!=null)?Math.round(pd-fl):null, csgPsi:num(g(r,'csgPsi')), pip:num(g(r,'pip')) },
+      dyno: { spm:num(g(r,'spm')), strokeLen:num(g(r,'strokeLen')), pprl:num(g(r,'pprl')), mprl:num(g(r,'mprl')), fillage:num(g(r,'fillage')), rodLoad:num(g(r,'rodLoad')), diagnosis:String(g(r,'diagnosis')||'') },
+      prod: { bopd:num(g(r,'bopd')), bwpd:num(g(r,'bwpd')), mcfd:num(g(r,'mcfd')) },
+      recommendation: String(g(r,'recommendation')||''), notes: String(g(r,'notes')||''),
+      files: String(g(r,'files')||'').split(/[;\s]+(?=https?:)/).map(s=>s.trim().replace(/;$/,'')).filter(s=>/^https?:/.test(s))
+    };
+    out.push(rep);
+  });
+  return out.sort((a,b)=> (a.date+(a.completed||'')+a.id).localeCompare(b.date+(b.completed||'')+b.id, undefined, {numeric:true}));
+}
+
+/* ---------- wells & summaries ---------- */
+function allWells(){
+  const m=new Map();
+  state.reports.forEach(r=>{ const k=wellKey(r.lease,r.well); const w=m.get(k)||{lease:r.lease, well:r.well, n:0}; w.n++; if(r.fl.pumpDepth!=null) w.pumpDepth=r.fl.pumpDepth; m.set(k,w); });
+  return [...m.values()].sort((a,b)=> a.lease.localeCompare(b.lease) || String(a.well).localeCompare(String(b.well),undefined,{numeric:true}));
+}
+function wellReports(lease, well){ const k=wellKey(lease,well); return state.reports.filter(r=>wellKey(r.lease,r.well)===k); }
+function flagsFor(last, lastD, lastDate){
+  const f=[];
+  if(last?.fl?.fap!=null && last.fl.fap<150) f.push(['crit','▼ Pumped off']);
+  if(lastD?.dyno?.fillage!=null && lastD.dyno.fillage<70) f.push(['warn','◐ Low fillage']);
+  if(lastD?.dyno?.rodLoad!=null && lastD.dyno.rodLoad>90) f.push(['warn','⚠ High rod load']);
+  if(lastDate && daysSince(lastDate)>=90) f.push(['warn','⏱ Overdue']);
+  return f;
+}
+function wellSummary(){
+  return allWells().map(w=>{
+    const h=wellReports(w.lease,w.well);
+    const flH=h.filter(r=>r.fl.fluidLevel!=null), dyH=h.filter(r=>r.dyno.pprl!=null||r.dyno.fillage!=null);
+    const last=flH[flH.length-1], prev=flH[flH.length-2], lastD=dyH[dyH.length-1], lastAny=h[h.length-1];
+    const change = last&&prev ? prev.fl.fluidLevel-last.fl.fluidLevel : null;
+    return { ...w, h, last, prev, lastD, lastAny, change,
+      date:lastAny?.date||null, fl:last?.fl.fluidLevel??null, fap:last?.fl.fap??null, fillage:lastD?.dyno.fillage??null,
+      pprl:lastD?.dyno.pprl??null, rodLoad:lastD?.dyno.rodLoad??null, rec:lastAny?.recommendation||'',
+      days:lastAny?daysSince(lastAny.date):null, flags:flagsFor(last,lastD,lastAny?.date).concat(typeof openReqKeys==='function' && openReqKeys().has(wellKey(w.lease,w.well)) ? [['warn','📋 FL requested']] : []) };
+  });
+}
+
+/* ---------- sortable table helper ---------- */
+function renderTable(tbl, cols, rows, sortKey, onRow){
+  const s=state.sort[sortKey];
+  rows=[...rows].sort((a,b)=>{ const va=a[s.k], vb=b[s.k]; if(va==null&&vb==null) return 0; if(va==null) return 1; if(vb==null) return -1;
+    return (typeof va==='number' ? va-vb : String(va).localeCompare(String(vb),undefined,{numeric:true}))*s.d; });
+  tbl.tHead.innerHTML='<tr>'+cols.map(c=>`<th class="${c.num?'num':''}" data-k="${c.k}">${c.label}${s.k===c.k?(s.d>0?' ▲':' ▼'):''}</th>`).join('')+'</tr>';
+  tbl.tBodies[0].innerHTML = rows.length ? rows.map((r,i)=>`<tr class="${onRow?'click':''}" data-i="${i}">`+cols.map(c=>`<td class="${c.num?'num':''}">${c.html?c.html(r):esc(r[c.k]??'—')}</td>`).join('')+'</tr>').join('')
+    : `<tr><td colspan="${cols.length}" class="empty">${state.file?'Nothing to show yet.':'Load the responses file to see reports.'}</td></tr>`;
+  $$('th',tbl.tHead).forEach(th=>th.onclick=()=>{ const k=th.dataset.k; s.d = s.k===k ? -s.d : 1; s.k=k; renderAll(); });
+  if(onRow) $$('tr.click',tbl.tBodies[0]).forEach(tr=>tr.onclick=()=>onRow(rows[+tr.dataset.i]));
+}
+
+
+
+/* ---------- FL & Dyno tab ---------- */
+function renderFL(){
+  let rows=wellSummary(); const all=rows;
+  const lease=$('#flLeaseFilter').value, flag=$('#flFlagFilter').value, q=$('#flSearch').value.trim().toLowerCase();
+  if(lease) rows=rows.filter(r=>r.lease===lease);
+  if(flag==='flag') rows=rows.filter(r=>r.flags.length);
+  if(flag==='overdue') rows=rows.filter(r=>r.days==null||r.days>=90);
+  if(q) rows=rows.filter(r=>wellName(r.lease,r.well).toLowerCase().includes(q));
+  $('#flTiles').innerHTML=[
+    [all.length,'Wells tested'],[all.filter(r=>r.days!=null&&r.days<=30).length,'Tested in last 30 days'],
+    [all.filter(r=>r.flags.some(f=>f[1].includes('Pumped'))).length,'Pumped off (FAP < 150 ft)'],
+    [all.filter(r=>r.days!=null&&r.days>=90).length,'Overdue (90+ days)'],
+    [state.reports.length,'Reports on file']
+  ].map(([v,l])=>`<div class="tile"><div class="v">${fmt(v)}</div><div class="l">${l}</div></div>`).join('');
+  rows.forEach(r=>r.flagsN=r.flags.length);
+  renderTable($('#flTable'), [
+    {k:'lease',label:'Lease'},{k:'well',label:'Well'},
+    {k:'date',label:'Last test',html:r=>r.date?`${fmtDate(r.date)} <span class="hint">(${r.days}d)</span>`:'—'},
+    {k:'fl',label:'FL (ft)',num:1,html:r=>fmt(r.fl)},
+    {k:'change',label:'Change',num:1,html:r=>r.change==null?'—':r.change===0?'0':`<span class="${r.change>0?'up':'down'}">${r.change>0?'▲':'▼'} ${fmt(Math.abs(r.change))}</span>`},
+    {k:'fap',label:'Fluid above pump',num:1,html:r=>fmt(r.fap)},
+    {k:'fillage',label:'Fillage %',num:1,html:r=>fmt(r.fillage)},
+    {k:'pprl',label:'PPRL (lbs)',num:1,html:r=>fmt(r.pprl)},
+    {k:'rodLoad',label:'Rod load %',num:1,html:r=>fmt(r.rodLoad)},
+    {k:'rec',label:'Last rec.'},
+    {k:'flagsN',label:'Flags',html:r=>r.flags.map(f=>`<span class="badge ${f[0]}">${f[1]}</span>`).join('')||'<span class="badge good">✓ OK</span>'}
+  ], rows, 'fl', showWell);
+  if(state.detailKey){ const w=all.find(x=>wellKey(x.lease,x.well)===state.detailKey); if(w) showWell(w,true); }
+}
+
+function showWell(w, keepScroll){
+  state.detailKey=wellKey(w.lease,w.well);
+  const box=$('#wellDetail'); box.style.display='block';
+  const h=w.h;
+  const toPts = f => h.map(r=>({x:new Date(r.date+'T12:00:00'), y:f(r)})).filter(p=>p.y!=null);
+  const latestFiles=[...h].reverse().find(r=>r.files.length);
+  box.innerHTML = `
+    <div class="row" style="justify-content:space-between"><h2 style="margin:0">${esc(wellName(w.lease,w.well))}</h2>
+      <div class="row"><span class="hint">${w.pumpDepth!=null?'Pump depth '+fmt(w.pumpDepth)+' ft · ':''}${h.length} report${h.length===1?'':'s'}</span>
+      <button class="btn sm" onclick="document.getElementById('wellDetail').style.display='none';state.detailKey=null">Close</button></div></div>
+    <div class="charts" style="margin-top:12px">
+      <div><h3>Fluid above pump (ft)</h3><div class="chart" id="chFap"></div></div>
+      <div><h3>Pump fillage (%)</h3><div class="chart" id="chFill"></div></div>
+      <div><h3>Polished rod loads (lbs)</h3><div class="chart" id="chLoads"></div></div>
+      <div><h3>Casing pressure (psi)</h3><div class="chart" id="chCsg"></div></div>
+    </div>
+    <h3 style="margin-top:16px">Latest attached files</h3>
+    <div class="files">${latestFiles? latestFiles.files.map((u,i)=>`<a href="${esc(u)}" target="_blank" rel="noopener">${esc(fileLabel(u,i))}</a>`).join('')+` <span class="hint">(${fmtDate(latestFiles.date)})</span>` : '<span class="hint">None attached.</span>'}</div>
+    <h3 style="margin-top:16px">History</h3>
+    <div class="tablewrap"><table><thead><tr><th>Date</th><th>Tech</th><th class="num">FL (ft)</th><th class="num">FAP (ft)</th><th class="num">Csg psi</th><th class="num">SPM</th><th class="num">PPRL</th><th class="num">MPRL</th><th class="num">Fillage %</th><th>Diagnosis</th><th>Rec.</th><th class="num">Files</th></tr></thead>
+    <tbody>${[...h].reverse().map(r=>`<tr class="click" data-id="${esc(r.id)}"><td>${fmtDate(r.date)}</td><td>${esc(r.tech)}</td><td class="num">${fmt(r.fl.fluidLevel)}</td><td class="num">${fmt(r.fl.fap)}</td><td class="num">${fmt(r.fl.csgPsi)}</td><td class="num">${fmt(r.dyno.spm,1)}</td><td class="num">${fmt(r.dyno.pprl)}</td><td class="num">${fmt(r.dyno.mprl)}</td><td class="num">${fmt(r.dyno.fillage)}</td><td>${esc(r.dyno.diagnosis||'—')}</td><td>${esc(r.recommendation||'—')}</td><td class="num">${r.files.length}</td></tr>`).join('')}</tbody></table></div>`;
+  lineChart($('#chFap'), [{name:'Fluid above pump', color:'var(--series-1)', pts:toPts(r=>r.fl.fap)}], {unit:'ft', zeroLine:true, ref:{y:150,label:'150 ft'}});
+  lineChart($('#chFill'), [{name:'Fillage', color:'var(--series-1)', pts:toPts(r=>r.dyno.fillage)}], {unit:'%', min:0, max:100, ref:{y:70,label:'70%'}});
+  lineChart($('#chLoads'), [{name:'PPRL', color:'var(--series-1)', pts:toPts(r=>r.dyno.pprl)},{name:'MPRL', color:'var(--series-2)', pts:toPts(r=>r.dyno.mprl)}], {unit:'lbs', min:0});
+  lineChart($('#chCsg'), [{name:'Casing pressure', color:'var(--series-1)', pts:toPts(r=>r.fl.csgPsi)}], {unit:'psi', min:0});
+  $$('tbody tr.click',box).forEach(tr=>tr.onclick=()=>showReport(state.reports.find(r=>r.id===tr.dataset.id)));
+  if(!keepScroll) box.scrollIntoView({behavior:'smooth', block:'start'});
+}
+function fileLabel(u,i){ try{ const p=decodeURIComponent(new URL(u).pathname.split('/').pop()); return p && p.includes('.') ? p : `File ${i+1}`; }catch{ return `File ${i+1}`; } }
+
+/* ---------- SVG line chart with hover ---------- */
+function lineChart(el, series, o={}){
+  const all=series.flatMap(s=>s.pts);
+  if(!all.length){ el.innerHTML='<div class="empty">No data yet</div>'; return; }
+  const W=560,H=240,m={l:56,r:16,t:12,b:30};
+  const xs=all.map(p=>+p.x); let x0=Math.min(...xs), x1=Math.max(...xs); if(x0===x1){ x0-=86400000*15; x1+=86400000*15; }
+  const ys=all.map(p=>p.y).concat(o.ref?[o.ref.y]:[]);
+  let y0=o.min??Math.min(...ys), y1=o.max??Math.max(...ys); if(o.zeroLine) y0=Math.min(0,y0);
+  if(y0===y1){ y0-=10; y1+=10; }
+  const pad=(y1-y0)*0.08; if(o.min==null) y0-=pad; if(o.zeroLine && Math.min(...ys)>=0) y0=Math.max(0,y0); if(o.max==null) y1+=pad; if(o.min!=null) y0=Math.max(o.min,y0);
+  const step=niceStep((y1-y0)/4); y0=Math.floor(y0/step)*step; y1=Math.ceil(y1/step)*step;
+  const X=v=>m.l+(v-x0)/(x1-x0)*(W-m.l-m.r), Y=v=>H-m.b-(v-y0)/(y1-y0)*(H-m.t-m.b);
+  let g='';
+  for(let v=y0; v<=y1+1e-9; v+=step) g+=`<line x1="${m.l}" x2="${W-m.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--grid)"/><text x="${m.l-8}" y="${Y(v)+4}" text-anchor="end" font-size="11" fill="var(--text-secondary)">${fmt(v)}</text>`;
+  const nT=Math.min(5,new Set(xs).size||1);
+  for(let i=0;i<nT;i++){ const t=x0+(x1-x0)*(nT===1?0.5:i/(nT-1)); const d=new Date(t); const an = nT>1 && i===0 ? 'start' : nT>1 && i===nT-1 ? 'end' : 'middle'; g+=`<text x="${X(t)}" y="${H-8}" text-anchor="${an}" font-size="11" fill="var(--text-secondary)">${d.getMonth()+1}/${d.getDate()}/${String(d.getFullYear()).slice(2)}</text>`; }
+  if(o.ref && o.ref.y>=y0 && o.ref.y<=y1) g+=`<line x1="${m.l}" x2="${W-m.r}" y1="${Y(o.ref.y)}" y2="${Y(o.ref.y)}" stroke="var(--text-secondary)" stroke-dasharray="4 4"/><text x="${W-m.r}" y="${Y(o.ref.y)-5}" text-anchor="end" font-size="11" fill="var(--text-secondary)">${o.ref.label}</text>`;
+  let marks='';
+  series.forEach(s=>{ const p=[...s.pts].sort((a,b)=>a.x-b.x); if(!p.length) return;
+    if(p.length>1) marks+=`<path d="${p.map((q,i)=>(i?'L':'M')+X(+q.x).toFixed(1)+','+Y(q.y).toFixed(1)).join('')}" fill="none" stroke="${s.color}" stroke-width="2" stroke-linejoin="round"/>`;
+    p.forEach(q=>marks+=`<circle cx="${X(+q.x)}" cy="${Y(q.y)}" r="4" fill="${s.color}" stroke="var(--surface-1)" stroke-width="2"/>`);
+    if(series.length>1){ const L=p[p.length-1]; marks+=`<text x="${Math.min(X(+L.x)+6,W-m.r-30)}" y="${Y(L.y)-8}" font-size="11" font-weight="600" fill="var(--text-primary)">${s.name}</text>`; }
+  });
+  const leg = series.length>1 ? `<div class="legend">${series.map(s=>`<span><i style="background:${s.color}"></i>${s.name}</span>`).join('')}</div>` : '';
+  el.innerHTML = leg+`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${series.map(s=>s.name).join(', ')} over time">${g}${marks}<line class="xh" y1="${m.t}" y2="${H-m.b}" stroke="var(--text-secondary)" stroke-width="1" style="display:none"/><rect x="${m.l}" y="${m.t}" width="${W-m.l-m.r}" height="${H-m.t-m.b}" fill="transparent"/></svg><div class="tt"></div>`;
+  const svg=$('svg',el), tt=$('.tt',el), xh=$('.xh',el);
+  const dates=[...new Set(xs)].sort((a,b)=>a-b);
+  svg.addEventListener('mousemove',e=>{
+    const b=svg.getBoundingClientRect(); const sx=(e.clientX-b.left)/b.width*W;
+    let best=dates[0]; dates.forEach(d=>{ if(Math.abs(X(d)-sx)<Math.abs(X(best)-sx)) best=d; });
+    xh.setAttribute('x1',X(best)); xh.setAttribute('x2',X(best)); xh.style.display='';
+    const d=new Date(best);
+    tt.innerHTML=`<b>${d.getMonth()+1}/${d.getDate()}/${d.getFullYear()}</b><br>`+series.map(s=>{ const p=s.pts.find(q=>+q.x===best); return p?`<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${s.color};margin-right:5px"></span>${s.name}: <b>${fmt(p.y)} ${o.unit||''}</b>`:''; }).filter(Boolean).join('<br>');
+    tt.style.display='block';
+    const px=X(best)/W*b.width; tt.style.left=Math.min(px+12, b.width-tt.offsetWidth-4)+'px'; tt.style.top='8px';
+  });
+  svg.addEventListener('mouseleave',()=>{ tt.style.display='none'; xh.style.display='none'; });
+}
+function niceStep(raw){ const p=Math.pow(10,Math.floor(Math.log10(raw||1))); const f=raw/p; return (f<=1?1:f<=2?2:f<=5?5:10)*p; }
+
+
+
+/* ---------- report viewer ---------- */
+function showReport(r){
+  if(!r) return;
+  const fl=r.fl, d=r.dyno, p=r.prod;
+  const kv = pairs => `<div class="kv">${pairs.filter(x=>x[1]!=null&&x[1]!==''&&x[1]!=='—').map(([k,v])=>`<div><span>${esc(k)}:</span> <b>${esc(v)}</b></div>`).join('')}</div>`;
+  $('#dlgTitle').textContent = `${wellName(r.lease,r.well)} — ${fmtDate(r.date)}`;
+  $('#dlgBody').innerHTML = `
+    <p class="hint">Well tech ${esc(r.tech)} · ${esc(r.testType)}${r.completed?` · submitted ${fmtDate(r.completed)}`:''} · response #${esc(r.id)}</p>
+    <h3>Fluid level</h3>${kv([['Fluid level (ft)',fmt(fl.fluidLevel)],['Pump depth (ft)',fmt(fl.pumpDepth)],['Fluid above pump (ft)',fmt(fl.fap)],['Casing psi',fl.csgPsi],['PIP psi',fl.pip]])}
+    <h3 style="margin-top:12px">Dyno</h3>${kv([['SPM',d.spm],['Stroke (in)',d.strokeLen],['PPRL (lbs)',fmt(d.pprl)],['MPRL (lbs)',fmt(d.mprl)],['Fillage %',d.fillage],['Rod load %',d.rodLoad],['Diagnosis',d.diagnosis]])}
+    <h3 style="margin-top:12px">Production &amp; recommendation</h3>${kv([['BOPD',p.bopd],['BWPD',p.bwpd],['MCFD',p.mcfd],['Recommendation',r.recommendation]])}
+    ${r.notes?`<p style="white-space:pre-wrap">${esc(r.notes)}</p>`:''}
+    <h3 style="margin-top:12px">Files</h3><div class="files">${r.files.length? r.files.map((u,i)=>`<a href="${esc(u)}" target="_blank" rel="noopener">${esc(fileLabel(u,i))}</a>`).join('') : '<span class="hint">None</span>'}</div>`;
+  $('#reportDlg').showModal();
+}
+
+/* ---------- log ---------- */
+function renderLog(){
+  const from=$('#logFrom').value, to=$('#logTo').value, q=$('#logSearch').value.trim().toLowerCase();
+  let rows=state.reports.map(r=>({...r, wellN:wellName(r.lease,r.well), flv:r.fl.fluidLevel, fapv:r.fl.fap, fillv:r.dyno.fillage, nfiles:r.files.length, _r:r}));
+  if(from) rows=rows.filter(r=>r.date>=from); if(to) rows=rows.filter(r=>r.date<=to);
+  if(q) rows=rows.filter(r=>[r.lease,r.well,r.tech,r.recommendation,r.notes,r.dyno.diagnosis].join(' ').toLowerCase().includes(q));
+  renderTable($('#logTable'), [
+    {k:'date',label:'Test date',html:r=>fmtDate(r.date)},{k:'wellN',label:'Well'},{k:'tech',label:'Tech'},{k:'testType',label:'Test'},
+    {k:'flv',label:'FL (ft)',num:1,html:r=>fmt(r.flv)},{k:'fapv',label:'FAP (ft)',num:1,html:r=>fmt(r.fapv)},{k:'fillv',label:'Fillage %',num:1,html:r=>fmt(r.fillv)},
+    {k:'recommendation',label:'Recommendation'},{k:'nfiles',label:'Files',num:1}
+  ], rows, 'log', r=>showReport(r._r));
+}
+
+/* ---------- wells ---------- */
+function renderWells(){
+  const ws=allWells(); $('#wellCount').textContent=`(${ws.length})`;
+  const t=$('#wellTable');
+  t.tHead.innerHTML='<tr><th>Lease</th><th>Well</th><th class="num">Pump depth (ft)</th><th class="num">Reports</th></tr>';
+  t.tBodies[0].innerHTML = ws.length ? ws.map(w=>`<tr><td>${esc(w.lease)}</td><td>${esc(w.well)}</td><td class="num">${fmt(w.pumpDepth)}</td><td class="num">${w.n}</td></tr>`).join('')
+    : `<tr><td colspan="4" class="empty">Load the responses file to see wells.</td></tr>`;
+}
+
+/* ---------- email summary ---------- */
+$('#btnEmail').onclick = async ()=>{
+  const days = +(prompt('Include fluid levels shot in the last how many days?', '7')||0); if(!days) return;
+  const rows = wellSummary().filter(w=>w.last && daysSince(w.last.date)<=days);
+  if(!rows.length) return toast('No fluid levels in that window.');
+  const lines = rows.map(w=>{
+    const ch=w.change; const dir = ch==null?'(first shot on file)': ch===0?'no change': ch>0?`UP ${fmt(ch)} ft`:`DOWN ${fmt(-ch)} ft`;
+    return `${wellName(w.lease,w.well)} — ${fmtDate(w.last.date)}: FL ${fmt(w.fl)} ft, ${fmt(w.fap)} ft above pump${w.prev?` (prev ${fmt(w.prev.fl.fluidLevel)} ft on ${fmtDate(w.prev.date)}, ${dir})`:` ${dir}`}${w.last.recommendation&&w.last.recommendation!=='No change'?` — Rec: ${w.last.recommendation}`:''}`;
+  });
+  const text = `Fluid Level Report — last ${days} days\n\n` + lines.join('\n');
+  try{ await navigator.clipboard.writeText(text); toast('FL summary copied — paste it into your email.'); }
+  catch{ $('#dlgTitle').textContent='FL email summary'; $('#dlgBody').innerHTML=`<textarea style="min-height:300px">${esc(text)}</textarea>`; $('#reportDlg').showModal(); }
+};
+
+/* ---------- wiring ---------- */
+function switchTab(t){ $$('nav button').forEach(b=>b.classList.toggle('active',b.dataset.tab===t)); $$('.tab').forEach(s=>s.classList.toggle('active',s.id==='tab-'+t)); window.scrollTo(0,0); }
+$$('nav button').forEach(b=>b.onclick=()=>switchTab(b.dataset.tab));
+['#flLeaseFilter','#flFlagFilter','#flSearch'].forEach(s=>$(s).addEventListener('input',renderFL));
+['#logFrom','#logTo','#logSearch'].forEach(s=>$(s).addEventListener('input',renderLog));
+$('#btnConnect').onclick=pickFile;
+$('#btnRefresh').onclick=loadFile;
+function fillLeaseFilter(){ const sel=$('#flLeaseFilter'), cur=sel.value; const leases=[...new Set(allWells().map(w=>w.lease))]; sel.innerHTML='<option value="">All leases</option>'+leases.map(l=>`<option ${l===cur?'selected':''}>${esc(l)}</option>`).join(''); }
+function renderAll(){ fillLeaseFilter(); renderFL(); renderLog(); renderWells(); if(typeof renderRequests==='function') renderRequests(); }
+
+
+/* ================= FL REQUESTS ================= */
+const REQ_FORM_URL = 'https://forms.cloud.microsoft/r/gyXUd4p2HV';
+const req = { file:null, pending:null, rows:[], lastMod:null, timer:null };
+async function readRows(f){
+  if(/\.csv$/i.test(f.name)) return parseCSV(await f.text());
+  if(!window.XLSX) throw new Error('The Excel reader could not load (no internet?). Download the responses as CSV and load that instead.');
+  const wb = XLSX.read(await f.arrayBuffer(), {type:'array', cellDates:true});
+  return XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], {header:1, raw:true, defval:null});
+}
+const RCOLS = {
+  id:h=>h==='id', completed:h=>h.startsWith('completion time'), name:h=>h==='name', email:h=>h==='email',
+  lease:h=>h==='lease', well:h=>h.startsWith('well #')||h==='well', by:h=>h.startsWith('requested by'),
+  need:h=>h.startsWith('what do you need'), priority:h=>h.startsWith('priority'), reason:h=>h.startsWith('reason'),
+  needBy:h=>h.startsWith('need it by'), notes:h=>h.startsWith('notes')
+};
+function rowsToRequests(rows){
+  const hi = rows.findIndex(r=>r && r.some(c=>/^\s*priority\s*$/i.test(String(c??''))));
+  if(hi<0) throw new Error('This file does not look like the Fluid Level Request responses (no "Priority" column).');
+  const head = rows[hi].map(h=>String(h??'').trim().toLowerCase().replace(/\s+/g,' '));
+  const idx={}; for(const [k,t] of Object.entries(RCOLS)) idx[k]=head.findIndex(t);
+  const g=(r,k)=>idx[k]>=0?r[idx[k]]:null;
+  return rows.slice(hi+1).filter(r=>r && g(r,'lease') && g(r,'well')).map((r,i)=>({
+    id:String(g(r,'id')??i+1), date:toISODate(g(r,'completed'))||today(), lease:normLease(g(r,'lease')), well:normWell(g(r,'well')),
+    by:String(g(r,'by')||g(r,'name')||'').trim(), need:String(g(r,'need')||'Fluid level only'), priority:String(g(r,'priority')||'Routine'),
+    reason:String(g(r,'reason')||''), needBy:toISODate(g(r,'needBy')), notes:String(g(r,'notes')||'')
+  }));
+}
+const prRank = p => /asap/i.test(p)?0 : /week/i.test(p)?1 : 2;
+function reqStatus(q){
+  const wantsDyno = /dyno/i.test(q.need);
+  const hit = wellReports(q.lease,q.well).filter(r=>r.date>=q.date && r.fl.fluidLevel!=null && (!wantsDyno || r.dyno.pprl!=null || r.dyno.fillage!=null || /dyno/i.test(r.testType)));
+  const done = hit[0];
+  const age = daysSince(q.date);
+  const overdue = !done && ((q.needBy && q.needBy < today()) || (prRank(q.priority)===0 && age>=2) || (prRank(q.priority)===1 && age>=7));
+  const h = wellReports(q.lease,q.well).filter(r=>r.fl.fluidLevel!=null); const lastFL = h[h.length-1];
+  return { done, overdue, age, lastFL };
+}
+function renderRequests(){
+  $('#reqFormBtn').href=REQ_FORM_URL; $('#reqFormLink').textContent=REQ_FORM_URL;
+  const all = req.rows.map(q=>({...q, ...reqStatus(q)}));
+  const open = all.filter(q=>!q.done);
+  const c=$('#reqCount'); c.style.display=open.length?'':'none'; c.textContent=open.length;
+  $('#reqTiles').innerHTML = [
+    [open.length,'Open requests'],[open.filter(q=>prRank(q.priority)===0).length,'ASAP open'],
+    [open.filter(q=>q.overdue).length,'Overdue'],[all.filter(q=>q.done && daysSince(q.done.date)<=30).length,'Completed last 30 days']
+  ].map(([v,l])=>`<div class="tile"><div class="v">${fmt(v)}</div><div class="l">${l}</div></div>`).join('');
+  const st=$('#reqStatus').value, qq=$('#reqSearch').value.trim().toLowerCase();
+  let rows = all;
+  if(st==='open') rows=rows.filter(q=>!q.done); if(st==='done') rows=rows.filter(q=>q.done);
+  if(qq) rows=rows.filter(q=>[q.lease,q.well,q.by,q.reason,q.notes].join(' ').toLowerCase().includes(qq));
+  rows = rows.sort((a,b)=> (!!a.done-!!b.done) || (b.overdue-a.overdue) || (prRank(a.priority)-prRank(b.priority)) || String(a.needBy||'9').localeCompare(String(b.needBy||'9')) || a.date.localeCompare(b.date));
+  const t=$('#reqTable');
+  t.tHead.innerHTML='<tr><th>Priority</th><th>Well</th><th>Need</th><th>Reason</th><th>Requested by</th><th>Requested</th><th>Need by</th><th>Last FL on file</th><th>Status</th></tr>';
+  const prBadge = p => prRank(p)===0?`<span class="badge crit">▲ ASAP</span>`: prRank(p)===1?`<span class="badge warn">● This week</span>`:`<span class="badge good">○ Routine</span>`;
+  t.tBodies[0].innerHTML = rows.length ? rows.map((q,i)=>`<tr class="click" data-i="${i}">
+      <td>${prBadge(q.priority)}</td><td><b>${esc(wellName(q.lease,q.well))}</b></td><td>${esc(/dyno/i.test(q.need)?'FL + Dyno':'FL')}</td>
+      <td>${esc(q.reason||'—')}</td><td>${esc(q.by)}</td><td>${fmtDate(q.date)} <span class="hint">(${q.age}d)</span></td><td>${q.needBy?fmtDate(q.needBy):'—'}</td>
+      <td>${q.lastFL?`${fmt(q.lastFL.fl.fluidLevel)} ft <span class="hint">${fmtDate(q.lastFL.date)}</span>`:'<span class="hint">none</span>'}</td>
+      <td>${q.done?`<span class="badge good">✓ Done ${fmtDate(q.done.date)}</span> <span class="hint">${esc(q.done.tech)}</span>`: q.overdue?'<span class="badge crit">⚑ Overdue</span>':'<span class="badge warn">◷ Open</span>'}</td></tr>`).join('')
+    : `<tr><td colspan="9" class="empty">${req.file? (st==='open'?'No open requests 🎉':'Nothing to show.') : 'Load the requests file to see requests.'}</td></tr>`;
+  $$('tr.click',t.tBodies[0]).forEach(tr=>tr.onclick=()=>showRequest(rows[+tr.dataset.i]));
+}
+function showRequest(q){
+  $('#dlgTitle').textContent = `FL request — ${wellName(q.lease,q.well)}`;
+  $('#dlgBody').innerHTML = `<div class="kv">
+    <div><span>Priority:</span> <b>${esc(q.priority)}</b></div><div><span>Need:</span> <b>${esc(q.need)}</b></div>
+    <div><span>Reason:</span> <b>${esc(q.reason||'—')}</b></div><div><span>Requested by:</span> <b>${esc(q.by)}</b></div>
+    <div><span>Requested:</span> <b>${fmtDate(q.date)}</b></div><div><span>Need by:</span> <b>${q.needBy?fmtDate(q.needBy):'—'}</b></div>
+    <div><span>Status:</span> <b>${q.done?'Done '+fmtDate(q.done.date)+' by '+esc(q.done.tech):q.overdue?'Overdue':'Open'}</b></div>
+    <div><span>Last FL on file:</span> <b>${q.lastFL?fmt(q.lastFL.fl.fluidLevel)+' ft ('+fmtDate(q.lastFL.date)+')':'none'}</b></div></div>
+    ${q.notes?`<p style="white-space:pre-wrap">${esc(q.notes)}</p>`:''}
+    <p><a class="btn primary" href="${FORM_URL}" target="_blank" rel="noopener">Submit the FL report ↗</a></p>`;
+  $('#reportDlg').showModal();
+}
+$('#btnReqCopy').onclick = async ()=>{
+  const open = req.rows.map(q=>({...q,...reqStatus(q)})).filter(q=>!q.done).sort((a,b)=>prRank(a.priority)-prRank(b.priority));
+  if(!open.length) return toast('No open requests.');
+  const text = 'Open fluid level requests\n\n' + open.map(q=>`${q.priority.split(' ')[0].toUpperCase()} — ${wellName(q.lease,q.well)} (${/dyno/i.test(q.need)?'FL + Dyno':'FL'})${q.needBy?' by '+fmtDate(q.needBy):''} — ${q.reason||''}${q.overdue?' — OVERDUE':''}`).join('\n') + `\n\nSubmit reports: ${FORM_URL}`;
+  try{ await navigator.clipboard.writeText(text); toast('Open request list copied — paste it in a text, email or Teams.'); }
+  catch{ $('#dlgTitle').textContent='Open requests'; $('#dlgBody').innerHTML=`<textarea style="min-height:300px">${esc(text)}</textarea>`; $('#reportDlg').showModal(); }
+};
+async function pickReqFile(){
+  try{
+    if(req.pending && await canRead(req.pending,true)){ req.file=req.pending; req.pending=null; return loadReq(); }
+    if(window.showOpenFilePicker){ const [h]=await window.showOpenFilePicker({id:'swr-req', types:[{description:'Request responses', accept:{'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':['.xlsx'],'text/csv':['.csv']}}]}); req.file=h; await kvSet('reqfile',h); return loadReq(); }
+    const inp=document.createElement('input'); inp.type='file'; inp.accept='.xlsx,.csv';
+    inp.onchange=()=>{ if(inp.files[0]){ req.file={name:inp.files[0].name, getFile:async()=>inp.files[0]}; loadReq(); } }; inp.click();
+  }catch(e){ if(e.name!=='AbortError') toast('Could not open file: '+e.message, 6000); }
+}
+async function loadReq(auto){
+  if(!req.file) return;
+  const before=req.rows.length;
+  try{
+    const f=await req.file.getFile(); req.rows=rowsToRequests(await readRows(f)); req.lastMod=f.lastModified;
+    const p=$('#reqPill'); p.classList.add('ok'); p.textContent=`● Live · ${req.rows.length} requests · checked ${new Date().toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})}`;
+    $('#reqBanner').style.display='none'; $('#btnReqLoad').textContent='Change file';
+    renderRequests(); renderFL();
+    if(auto && req.rows.length>before) toast(`${req.rows.length-before} new FL request${req.rows.length-before===1?'':'s'}.`, 5000);
+    if(!req.timer){ req.timer=setInterval(checkReq, CHECK_EVERY_MS); window.addEventListener('focus', checkReq); document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) checkReq(); }); }
+  }catch(e){ if(!auto){ $('#reqPill').textContent='Could not read file'; toast(e.message, 8000); } }
+}
+async function checkReq(){
+  if(!req.file || req.checking || document.hidden) return; req.checking=true;
+  try{ const f=await req.file.getFile(); if(f.lastModified!==req.lastMod) await loadReq(true); }catch{} finally{ req.checking=false; }
+}
+function openReqKeys(){ return new Set(req.rows.filter(q=>!reqStatus(q).done).map(q=>wellKey(q.lease,q.well))); }
+$('#btnReqLoad').onclick=pickReqFile;
+['#reqStatus','#reqSearch'].forEach(x=>$(x).addEventListener('input',renderRequests));
+(async()=>{
+  if(CLOUD_ON) return;
+  const h=await kvGet('reqfile'); if(!h) return renderRequests();
+  if(await canRead(h,false)){ req.file=h; return loadReq(); }
+  req.pending=h; $('#reqPill').textContent='Click anywhere to load requests';
+  const once=async()=>{ document.removeEventListener('click', once, true); if(req.pending && await canRead(req.pending,true)){ req.file=req.pending; req.pending=null; await loadReq(); } };
+  document.addEventListener('click', once, true);
+  renderRequests();
+})();
+
+
+/* ================= MICROSOFT SIGN-IN + SHAREPOINT (cloud mode) ================= */
+const cloud = { app:null, account:null, siteId:null };
+async function cloudToken(){
+  const req = { scopes: CLOUD.scopes, account: cloud.account };
+  try{ return (await cloud.app.acquireTokenSilent(req)).accessToken; }
+  catch(e){ await cloud.app.acquireTokenRedirect(req); throw e; }
+}
+async function graph(path, raw){
+  const r = await fetch('https://graph.microsoft.com/v1.0'+path, { headers:{ Authorization:'Bearer '+await cloudToken() } });
+  if(!r.ok){ const t=await r.text().catch(()=> ''); throw new Error(`SharePoint said ${r.status}: ${t.slice(0,160)}`); }
+  return raw ? r.arrayBuffer() : r.json();
+}
+async function cloudFindFiles(){
+  if(!cloud.siteId) cloud.siteId = (await graph(`/sites/${CLOUD.siteHost}:${CLOUD.sitePath}?$select=id`)).id;
+  const pick = (items, re) => items.filter(i=>i.file && re.test(i.name)).sort((a,b)=> b.lastModifiedDateTime.localeCompare(a.lastModifiedDateTime))[0];
+  let items = (await graph(`/sites/${cloud.siteId}/drive/root/children?$select=id,name,file,eTag,lastModifiedDateTime&$top=200`)).value || [];
+  let rep = pick(items, CLOUD.reportsFile), rq = pick(items, CLOUD.requestsFile);
+  if(!rep || !rq){
+    const found = (await graph(`/sites/${cloud.siteId}/drive/root/search(q='xlsx')?$select=id,name,file,eTag,lastModifiedDateTime&$top=200`)).value || [];
+    rep = rep || pick(found, CLOUD.reportsFile); rq = rq || pick(found, CLOUD.requestsFile);
+  }
+  return { rep, rq };
+}
+function cloudHandle(item){
+  return { name:item.name, id:item.id, etag:null, cached:null,
+    async getFile(){
+      const meta = await graph(`/sites/${cloud.siteId}/drive/items/${this.id}?$select=eTag,lastModifiedDateTime,name`);
+      if(this.cached && meta.eTag===this.etag) return this.cached;
+      const buf = await graph(`/sites/${cloud.siteId}/drive/items/${this.id}/content`, true);
+      this.cached = new File([buf], meta.name, { lastModified: Date.parse(meta.lastModifiedDateTime) });
+      this.etag = meta.eTag; return this.cached;
+    } };
+}
+async function cloudAttach(){
+  const { rep, rq } = await cloudFindFiles();
+  if(rep && !state.file){ state.file = cloudHandle(rep); await loadFile(); }
+  if(rq && !req.file){ req.file = cloudHandle(rq); await loadReq(); }
+  const b=$('#connectBanner');
+  if(!rep){ b.style.display='block'; b.className='banner warn'; b.innerHTML='Signed in, but the reports Excel file isn\'t on the SharePoint site yet. In Microsoft Forms open <b>SWR Well Tech FL &amp; Dyno Report → Responses → Open results in Excel</b> once, and the dashboard will pick it up automatically.'; }
+  if(!rq){ const r=$('#reqBanner'); r.style.display='block'; r.innerHTML='The requests Excel file isn\'t on the SharePoint site yet. In Microsoft Forms open <b>SWR Fluid Level Request → Responses → Open results in Excel</b> once.'; $('#reqPill').textContent='Waiting for requests file'; }
+  return rep && rq;
+}
+async function cloudInit(){
+  $('#btnConnect').style.display='none'; $('#btnReqLoad').style.display='none';
+  $('#connectBanner').style.display='none'; $('#reqBanner').style.display='none';
+  $('#connPill').textContent='Signing in with Microsoft…'; renderAll();
+  try{
+    cloud.app = new msal.PublicClientApplication({
+      auth:{ clientId:CLOUD.clientId, authority:'https://login.microsoftonline.com/'+CLOUD.tenantId, redirectUri: location.origin + location.pathname },
+      cache:{ cacheLocation:'localStorage' } });
+    const res = await cloud.app.handleRedirectPromise();
+    cloud.account = res?.account || cloud.app.getAllAccounts()[0];
+    if(!cloud.account){
+      try{ const r = await cloud.app.ssoSilent({ scopes:CLOUD.scopes }); cloud.account = r.account; }
+      catch{ return cloud.app.loginRedirect({ scopes:CLOUD.scopes }); }
+    }
+    cloud.app.setActiveAccount(cloud.account);
+    $('#connPill').textContent='Loading from SharePoint…';
+    if(!await cloudAttach()){
+      const retry = setInterval(async()=>{ try{ if(await cloudAttach()) clearInterval(retry); }catch{} }, 60000);
+    }
+    const who = cloud.account.name || cloud.account.username;
+    $('#connPill').title = 'Signed in as '+who+' · live from the SWR FL & Dyno Reports SharePoint site';
+  }catch(e){
+    $('#connPill').textContent='Sign-in or SharePoint error';
+    const b=$('#connectBanner'); b.style.display='block'; b.className='banner crit';
+    b.innerHTML='Could not load from SharePoint: '+esc(e.message)+'<br>Make sure you have access to the <b>SWR FL &amp; Dyno Reports</b> site, then reload this page.';
+  }
+}
+
+/* ---------- auto-update: check the file for changes ---------- */
+async function checkForUpdates(){
+  if(!state.file || state.checking || document.hidden) return;
+  state.checking = true;
+  try{
+    const f = await state.file.getFile();
+    if(f.lastModified !== state.lastMod){ await loadFile(true); }
+    else setPill();
+  }catch(e){ /* file briefly locked while OneDrive syncs – try again next round */ }
+  finally{ state.checking = false; }
+}
+function startAutoUpdate(){
+  if(state.timer) return;
+  state.timer = setInterval(checkForUpdates, CHECK_EVERY_MS);
+  document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) checkForUpdates(); });
+  window.addEventListener('focus', checkForUpdates);
+}
+function setPill(){
+  const p=$('#connPill'); if(!state.file) return;
+  p.classList.add('ok');
+  const t = d => d.toLocaleString([], {month:'numeric',day:'numeric',hour:'numeric',minute:'2-digit'});
+  p.textContent = `● Live${CLOUD_ON && cloud.account ? ' · '+(cloud.account.name||'').split(' ')[0] : ''} · ${state.reports.length} reports · updated ${t(state.fileMod||state.loadedAt)} · checked ${new Date().toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})}`;
+  p.title = state.file.name + ' — checks for new submissions every 30 seconds and whenever you come back to this window';
+}
+
+(async function init(){
+  $('#btnForm').href=FORM_URL; $('#bigForm').href=FORM_URL; $('#formLink').textContent=FORM_URL;
+  if(CLOUD_ON) return cloudInit();
+  const h=await kvGet('file');
+  if(h){
+    if(await canRead(h,false)){ state.file=h; await loadFile(); return; }
+    // Browser needs one click to re-allow reading the file after it was closed.
+    state.pending=h; $('#btnConnect').textContent='Reload '+h.name; $('#connPill').textContent='Click anywhere to load the latest reports';
+    $('#connectBanner').style.display='block';
+    $('#connectBanner').innerHTML='Click anywhere on the page to load the latest reports from <b>'+esc(h.name)+'</b>. '
+      + 'Tip: when the browser asks, choose <b>Allow on every visit</b> and it will load by itself next time.';
+    const once = async ()=>{ document.removeEventListener('click', once, true); if(state.pending && await canRead(state.pending,true)){ state.file=state.pending; state.pending=null; await loadFile(); } };
+    document.addEventListener('click', once, true);
+  }
+  renderAll();
+})();
+</script>
+</body>
+</html>
