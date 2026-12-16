@@ -105,7 +105,7 @@ ol.steps li{margin:6px 0}
   <div class="conn">
     <span id="connPill" class="pill">No responses file loaded</span>
     <a class="btn" id="btnForm" target="_blank" rel="noopener">Open report form ↗</a>
-    <button id="btnConnect" class="btn primary">Load responses file</button>
+    <button id="btnConnect" class="btn primary" style="display:none">Load responses file</button>
     <button id="btnRefresh" class="btn" disabled>Refresh</button>
   </div>
 </header>
@@ -117,7 +117,7 @@ ol.steps li{margin:6px 0}
   <button data-tab="wells">Well List</button>
 </nav>
 <main>
-  <div id="connectBanner" class="banner warn">
+  <div id="connectBanner" class="banner warn" style="display:none">
     <b>To load reports:</b> click <b>Load responses file</b> and pick the form's responses workbook
     (<code>SWR Well Tech FL &amp; Dyno Report.xlsx</code>) from the synced <b>SWR FL &amp; Dyno Reports – Documents</b> folder (sync it once from the SharePoint site's Documents page with the <b>Sync</b> button). The dashboard remembers it — next time just click <b>Refresh</b>.
     You can also pick a <code>.csv</code> or <code>.xlsx</code> downloaded from the form's <i>View responses</i> page.
@@ -156,10 +156,10 @@ ol.steps li{margin:6px 0}
       </div>
       <div class="row">
         <span id="reqPill" class="pill">No requests file loaded</span>
-        <button class="btn" id="btnReqLoad">Load requests file</button>
+        <button class="btn" id="btnReqLoad" style="display:none">Load requests file</button>
       </div>
     </div>
-    <div id="reqBanner" class="banner warn">
+    <div id="reqBanner" class="banner warn" style="display:none">
       Click <b>Load requests file</b> and pick <code>SWR Fluid Level Request.xlsx</code> from the synced site Documents folder
       (created when you choose <i>View responses → Open results in Excel</i> on the request form). It's remembered and auto-updates like the reports file.
     </div>
@@ -249,6 +249,8 @@ const CLOUD = {
   requestsFile: /fluid level request.*\.xlsx$/i,       // SWR Fluid Level Request.xlsx
   scopes: ['Files.Read.All', 'Sites.Read.All']
 };
+const LIVE_URL = 'https://swraustin.github.io/fl-dyno-dashboard/';
+if(!/^https?:$/.test(location.protocol) && !/[?&]local=1/.test(location.search)){ location.replace(LIVE_URL); }
 const CLOUD_ON = !!CLOUD.clientId && /^https?:$/.test(location.protocol) && !!window.msal;
 const CHECK_EVERY_MS = 30000;   // look for new submissions every 30 seconds
 const $ = (s, el=document) => el.querySelector(s);
@@ -750,7 +752,7 @@ async function cloudInit(){
       catch{ return cloud.app.loginRedirect({ scopes:CLOUD.scopes }); }
     }
     cloud.app.setActiveAccount(cloud.account);
-    $('#connPill').textContent='Loading from SharePoint…';
+    $('#connPill').textContent='Loading from SharePoint…'; $('#btnRefresh').disabled=false;
     if(!await cloudAttach()){
       const retry = setInterval(async()=>{ try{ if(await cloudAttach()) clearInterval(retry); }catch{} }, 60000);
     }
@@ -759,7 +761,10 @@ async function cloudInit(){
   }catch(e){
     $('#connPill').textContent='Sign-in or SharePoint error';
     const b=$('#connectBanner'); b.style.display='block'; b.className='banner crit';
-    b.innerHTML='Could not load from SharePoint: '+esc(e.message)+'<br>Make sure you have access to the <b>SWR FL &amp; Dyno Reports</b> site, then reload this page.';
+    const m=String(e && (e.errorMessage||e.message)||e);
+    if(/AADSTS65001|AADSTS90094|consent|admin approval|access_denied/i.test(m)){ b.className='banner warn'; b.innerHTML='<b>Waiting for IT approval.</b> The dashboard is set up, but your IT admin still needs to approve the app (“SWR FL / Dyno Dashboard” → Grant admin consent). Once they do, just reload this page — no other setup needed.'; $('#connPill').textContent='Waiting for IT approval'; }
+    else if(/403|accessDenied|itemNotFound|404/i.test(m)){ b.innerHTML='You don\'t have access to the <b>SWR FL &amp; Dyno Reports</b> SharePoint site yet. Ask Austin Hernandez to share it with you, then reload this page.'; }
+    else { b.innerHTML='Could not load the reports: '+esc(m)+'<br>Reload the page to try again.'; }
   }
 }
 
